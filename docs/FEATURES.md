@@ -27,10 +27,11 @@ A reference for everything swagperf does. The first section lists what changed o
 16. [Crashes & ANRs, and hangs on Frame pacing (F-014, F-028)](#15-crashes--anrs-and-hangs-on-frame-pacing-f-014-f-028)
 17. [Designs on paper](#16-designs-on-paper)
 18. [AI run summary and trend (F-023, F-024, F-026)](#17-ai-run-summary-and-trend-f-023-f-024-f-026)
-19. [Design rules](#design-rules)
-20. [Reference: commands, API routes, settings](#reference)
-21. [Known gaps and open items](#known-gaps-and-open-items)
-22. [Commit timeline](#commit-timeline)
+19. [App size and JS bundle split (F-032)](#18-app-size-and-js-bundle-split-f-032)
+20. [Design rules](#design-rules)
+21. [Reference: commands, API routes, settings](#reference)
+22. [Known gaps and open items](#known-gaps-and-open-items)
+23. [Commit timeline](#commit-timeline)
 
 ---
 
@@ -473,6 +474,17 @@ F-014 is committed in `bacfa81`. F-028 is committed in `a3428b4`…`4e7ff5c` (20
   - 3 devices, not 4: the dataviz validator puts `--c4` too close to `--c2` to tell apart (T-006).
 - **Server access (T-001).** See [section 8](#8-dashboard).
 - **B-010 interim guard.** `budgets.startup_target` is the one rule for a run's startup target. A derived startup of our own instrumented app (Android's first frame, before the camera's) has none, and Startup, Overview, Screens, the CLI and the Copilot say why.
+
+## 18. App size and JS bundle split (F-032)
+
+✅ `22635b0` (2026-10-07). Device: a real Android phone (iOS and simulators are skipped). Spec: [app size design](superpowers/specs/2026-10-07-app-size-design.md).
+
+- **When:** automatically after every recorded Android run: dashboard capture, each stress session, manual stop, `capture --analyse`. A cheap probe (`pm path`, file sizes, versionCode, lastUpdateTime) finds a build already measured; only a new build's APKs are pulled, measured (`swagperf/appsize.py`) and deleted. A reinstall of the same build reuses its reading by content hash. Measuring never fails a run: an error is stored as `meta.size.error` and logged.
+- **What:** install size (the APK files on the phone: base and splits), split into dex, native per ABI, resources, JS bundle, assets and other by stored bytes, so the parts add up to it; files of 64 KB or more by name; the JS bundle (Hermes or plain) and its Hermes source hash.
+- **JS split:** read at view time from the build's composed map in `sourcemaps/` (found by the bundle's hash), so a map archived later still applies. Map columns are offsets into the bytecode stream: only bytecode is given to packages, and the header, string table and debug info are one row of their own.
+- **Changes, not verdicts:** each number is shown with its change against the previous build of the same app on the same phone. No thresholds; size never changes a run's verdict or opens a P- issue. The reviewer decides.
+- **Logged in full** with every run, measured or reused: the job log on the dashboard, stdout on the CLI.
+- **Where:** App size page (`/size`, Android lane only), `GET /api/sizes?app=&device=`, `GET /api/size?id=`. Tables `app_sizes`, `app_size_probes`; a run's `meta_json.size`.
 
 ## Design rules
 
