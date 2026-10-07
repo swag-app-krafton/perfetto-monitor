@@ -20,6 +20,7 @@ const PAGES: Record<string, ComponentType> = {
   steps: page(() => import('@/features/steps/StepsPage'), 'StepsPage'),
   screens: page(() => import('@/features/screens/ScreensPage'), 'ScreensPage'),
   crashes: page(() => import('@/features/crashes/CrashesPage'), 'CrashesPage'),
+  size: page(() => import('@/features/size/AppSizePage'), 'AppSizePage'),
   trend: page(() => import('@/features/trend/TrendPage'), 'TrendPage'),
   compare: page(() => import('@/features/compare/ComparePage'), 'ComparePage'),
   history: page(() => import('@/features/history/HistoryPage'), 'HistoryPage'),

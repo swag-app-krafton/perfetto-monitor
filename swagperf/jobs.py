@@ -97,6 +97,16 @@ def _require_complete(cap, trace_path, instrumented=False):
         raise RuntimeError(f"not recorded: {problem} The trace is kept at {trace_path}.")
 
 
+def _record_size(jid, platform, rid, pkg, device_label, serial):
+    """Link the run to the size reading of the build installed now, and log
+    every detail of it (appsize.attach never raises). Android only: a
+    simulator's app is not what users install."""
+    if platform != "android" or not pkg:
+        return
+    from . import appsize
+    appsize.attach(rid, pkg, device=device_label, serial=serial, log=lambda line: _log(jid, line))
+
+
 def _platform_label(platform, info):
     return f"{'iOS' if platform == 'ios' else 'Android'} {info.get('release')}" + \
         (", Simulator" if info.get("simulator") else "")
@@ -183,6 +193,7 @@ def start_capture(pkg, *, cold=True, duration_ms=10000, label=None, ai_summary=F
                                device=dev_label, trace_path=out, app_pkg=m.get("app_pkg"), meta=meta)
             _log(jid, f"recorded as run {rid} ({m['path_kind']})")
             recorded.append(rid)
+            _record_size(jid, platform, rid, m.get("app_pkg") or pkg, dev_label, device)
 
             from .cli import _analyse_run
             _log(jid, "running analysis (rules)…")
@@ -274,6 +285,7 @@ def start_stress(pkg, *, sessions=5, cold=True, duration_ms=8000, label=None,
                         m, label=f"stress{stress_id}-s{i:02d}", device=dev_label,
                         trace_path=out, app_pkg=m.get("app_pkg"), meta=meta)
                     recorded.append(rid)
+                    _record_size(jid, platform, rid, m.get("app_pkg") or pkg, dev_label, device)
                     from .cli import _analyse_run
                     # Rules only, inside the loop: a model call here would put
                     # minutes between cold starts that should be back to back.
@@ -373,6 +385,7 @@ def start_manual_stop(*, label=None, app_pkg=None, ai_summary=False, device=None
                                device=info.get("model") or info.get("device"),
                                trace_path=out, app_pkg=pkg, meta=meta)
             _log(jid, f"recorded as run {rid}")
+            _record_size(jid, "android", rid, pkg, info.get("model") or info.get("device"), device)
 
             screens = None
             try:

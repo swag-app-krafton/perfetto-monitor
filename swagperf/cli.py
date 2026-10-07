@@ -500,6 +500,10 @@ def main(argv=None):
                 rid = store.run_id_for_trace(p)
                 if meta and rid:
                     store.set_run_meta(rid, "capture", {**meta, "moment": "before capture"})
+                if rid and not ios:
+                    from . import appsize
+                    appsize.attach(rid, n.pkg, device=dev, serial=n.device,
+                                   log=lambda line: print(f"  {line}"))
         if n.analyse:
             from . import pm
             print(f"  {pm.request_review()}", file=sys.stderr)

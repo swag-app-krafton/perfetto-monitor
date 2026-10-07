@@ -13,6 +13,8 @@ import type {
   RunnerStatus,
   RunSummary,
   ScreensPayload,
+  SizeDetail,
+  SizeHistory,
   Stability,
   StressTest,
   TrendPayload,
@@ -35,7 +37,27 @@ export const keys = {
   audit: (id: number) => ['audits', id] as const,
   summary: (runId: number) => ['summary', runId] as const,
   trend: (app: string, path: string, platform: Platform) => ['trend', app, path, platform] as const,
+  sizes: (app: string, device: string) => ['sizes', app, device] as const,
+  size: (id: number) => ['size', id] as const,
 }
+
+/** Every size reading of one app on one phone, newest first. An empty
+ *  device asks for the phone with the newest reading. */
+export const useSizes = (app: string, device: string) =>
+  useQuery({
+    queryKey: keys.sizes(app, device),
+    queryFn: () =>
+      api.get<SizeHistory>(`/api/sizes?app=${encodeURIComponent(app)}${device ? `&device=${encodeURIComponent(device)}` : ''}`),
+    enabled: !!app,
+  })
+
+/** One reading against its previous build, with the JS split when the map is archived. */
+export const useSize = (id: number | null) =>
+  useQuery({
+    queryKey: keys.size(id ?? -1),
+    queryFn: () => api.get<SizeDetail>(`/api/size?id=${id}`),
+    enabled: id != null,
+  })
 
 /** One app and start path across every version (F-026), from every run, not
  *  the newest 100 that /api/history holds. */

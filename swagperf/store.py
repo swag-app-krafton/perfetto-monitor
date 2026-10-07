@@ -126,6 +126,32 @@ create table if not exists flashlight_audits (
   summary_json text,
   meta_json text
 );
+
+-- App size (appsize.py): one reading per installed build of an app on a
+-- phone, identified by the hash of its APK files' content. Runs link to the
+-- reading they saw through meta_json.size. A probe key (pm path, file sizes,
+-- versionCode, lastUpdateTime) finds a build already measured without
+-- pulling its APKs again.
+create table if not exists app_sizes (
+  id integer primary key autoincrement,
+  first_seen text not null,
+  platform text not null default 'android',
+  app_pkg text not null,
+  device text,
+  content_sha text not null,
+  version_name text,
+  version_code integer,
+  install_bytes integer not null,
+  js_bytes integer,
+  js_hermes int,
+  hbc_source_hash text,
+  detail_json text not null,
+  unique (platform, app_pkg, device, content_sha)
+);
+create table if not exists app_size_probes (
+  probe_key text primary key,
+  size_id integer not null references app_sizes(id) on delete cascade
+);
 """
 
 BENCH_ANY = "*"
@@ -882,6 +908,61 @@ def set_run_meta(run_id, key, value, db=None):
     c.execute("update runs set meta_json=? where id=?", (json.dumps(meta), run_id))
     c.commit(); c.close()
     return meta
+
+
+# ---------------------------------------------------------------- app sizes
+
+def size_insert(*, platform, app_pkg, device, content_sha, version_name, version_code,
+                install_bytes, js_bytes, js_hermes, hbc_source_hash, detail, db=None):
+    c = connect(db)
+    cur = c.execute("""insert into app_sizes (first_seen, platform, app_pkg, device, content_sha,
+        version_name, version_code, install_bytes, js_bytes, js_hermes, hbc_source_hash, detail_json)
+        values (?,?,?,?,?,?,?,?,?,?,?,?)""", (
+        _now(), platform, app_pkg, device, content_sha, version_name, version_code,
+        install_bytes, js_bytes, None if js_hermes is None else int(bool(js_hermes)),
+        hbc_source_hash, json.dumps(detail)))
+    c.commit(); c.close()
+    return cur.lastrowid
+
+
+def _size_one(sql, args, db):
+    c = connect(db)
+    r = c.execute(sql, args).fetchone()
+    c.close()
+    return dict(r) if r else None
+
+
+def size_row(size_id, db=None):
+    return _size_one("select * from app_sizes where id=?", (size_id,), db)
+
+
+def size_by_probe(probe_key, db=None):
+    return _size_one("""select s.* from app_size_probes p join app_sizes s on s.id = p.size_id
+                        where p.probe_key=?""", (probe_key,), db)
+
+
+def size_by_content(platform, app_pkg, device, content_sha, db=None):
+    return _size_one("""select * from app_sizes where platform=? and app_pkg=? and device is ?
+                        and content_sha=?""", (platform, app_pkg, device, content_sha), db)
+
+
+def size_add_probe(probe_key, size_id, db=None):
+    c = connect(db)
+    c.execute("insert or replace into app_size_probes (probe_key, size_id) values (?,?)",
+              (probe_key, size_id))
+    c.commit(); c.close()
+
+
+def app_sizes(app_pkg, device=None, *, platform="android", db=None):
+    """Readings of one app, oldest first; on one phone when `device` is given."""
+    c = connect(db)
+    sql, args = "select * from app_sizes where platform=? and app_pkg=?", [platform, app_pkg]
+    if device is not None:
+        sql += " and device=?"
+        args.append(device)
+    rows = [dict(r) for r in c.execute(sql + " order by first_seen, id", args)]
+    c.close()
+    return rows
 
 
 # ---------------------------------------------------------------- flashlight audits

@@ -318,6 +318,73 @@ def _utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# ------------------------------------------------------------ app size
+#
+# appsize.py measures an installed app from its APK files. These two do the
+# device side: a cheap probe that says which build is installed (run after
+# every recorded run), and a pull that happens only for a build not yet
+# measured. APKs under /data/app are readable by the shell user, so neither
+# needs root.
+
+def parse_pm_path(text):
+    """APK paths from `pm path <pkg>`: base.apk and any split APKs."""
+    return [l.strip()[len("package:"):].strip() for l in text.splitlines()
+            if l.strip().startswith("package:")]
+
+
+def parse_stat_sizes(text):
+    """`stat -c '%s %n'` output -> {path: bytes}."""
+    out = {}
+    for l in text.splitlines():
+        size, _, path = l.strip().partition(" ")
+        if size.isdigit() and path:
+            out[path] = int(size)
+    return out
+
+
+def apk_probe(pkg, serial=None):
+    """Which build of `pkg` is installed: its APK files with their sizes, and
+    versionCode, versionName and lastUpdateTime. Raises when the phone does
+    not answer or the app is not installed."""
+    devs = devices()
+    if not devs:
+        raise RuntimeError("No adb device connected.")
+    serial = serial or devs[0]
+
+    def sh(*cmd, timeout=20):
+        return subprocess.run(["adb", "-s", serial, "shell", *cmd], capture_output=True,
+                              text=True, timeout=timeout).stdout
+
+    paths = parse_pm_path(sh("pm", "path", pkg))
+    if not paths:
+        raise RuntimeError(f"{pkg} is not installed (pm path printed nothing)")
+    sizes = parse_stat_sizes(sh("stat -c '%s %n' " + " ".join(shlex.quote(p) for p in paths)))
+    missing = [p for p in paths if p not in sizes]
+    if missing:
+        raise RuntimeError(f"could not read the size of {missing[0]}")
+    app = parse_dumpsys_package(sh("dumpsys", "package", pkg), pkg)
+    return {"files": [{"path": p, "bytes": sizes[p]} for p in paths],
+            "version_code": app.get("version_code"), "version_name": app.get("version_name"),
+            "last_update": app.get("last_update")}
+
+
+def pull_apks(remote_paths, dest, serial=None):
+    """Pull APK files into `dest`; returns the local paths."""
+    devs = devices()
+    if not devs:
+        raise RuntimeError("No adb device connected.")
+    serial = serial or devs[0]
+    out = []
+    for p in remote_paths:
+        local = os.path.join(dest, os.path.basename(p))
+        r = subprocess.run(["adb", "-s", serial, "pull", p, local], capture_output=True,
+                           text=True, timeout=600)
+        if r.returncode != 0 or not os.path.exists(local):
+            raise RuntimeError(f"adb pull {p} failed: {(r.stderr or r.stdout).strip()[:200]}")
+        out.append(local)
+    return out
+
+
 # ------------------------------------------------------------ other profilers
 #
 # Perfetto shares the kernel's trace buffer with anything else that drives

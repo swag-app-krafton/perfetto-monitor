@@ -779,3 +779,67 @@ export interface Audit {
   /** In a list, only the headline parts; the detail call has all of it. */
   summary: Partial<AuditSummary> | null
 }
+
+/** App size (swagperf/appsize.py): one reading per installed build of an app
+ *  on one phone. Install size is the APK files on the phone; parts are their
+ *  stored bytes, so they add up to it. */
+export interface SizeReading {
+  id: number
+  first_seen: string
+  platform: Platform
+  app_pkg: string
+  device: string | null
+  version_name: string | null
+  version_code: number | null
+  install_bytes: number
+  js_bytes: number | null
+  js_hermes: boolean | null
+  hbc_source_hash: string | null
+}
+
+export interface SizeHistoryRow extends SizeReading {
+  previous_id: number | null
+  /** Change against the build before it on this phone; null for the first. */
+  delta_bytes: number | null
+  js_delta_bytes: number | null
+  parts: Record<string, number>
+}
+
+export interface SizeHistory {
+  app_pkg: string
+  platform: Platform
+  device: string | null
+  devices: string[]
+  /** Newest first. */
+  readings: SizeHistoryRow[]
+}
+
+export type SizeStatus = 'first' | 'new' | 'removed' | 'grew' | 'shrank' | 'same'
+
+export interface SizeChange {
+  name: string
+  bytes: number
+  prev: number | null
+  delta: number | null
+  pct: number | null
+  status: SizeStatus
+}
+
+export interface SizeDetail {
+  reading: SizeReading
+  previous: SizeReading | null
+  summary: { delta_bytes: number | null; js_delta_bytes: number | null; previous_id: number | null }
+  files: SizeChange[]
+  parts: SizeChange[]
+  entries: SizeChange[]
+  bundle: { entry: string; bytes: number; hermes: boolean; hbc_source_hash: string | null } | null
+  /** Null when the bundle has no archived map (or is not Hermes). */
+  js: {
+    map: string
+    packages: SizeChange[]
+    files: { source: string; package: string; bytes: number }[]
+    unattributed: { name: string; bytes: number }[]
+    attributed_bytes: number
+    previous_has_map: boolean
+  } | null
+}

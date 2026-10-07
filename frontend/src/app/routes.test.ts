@@ -3,9 +3,9 @@ import { lanePath, toLane } from './profiler'
 import { homeOf, MOVED_PATHS, SCREENS, screenByPath, screensFor } from './routes'
 
 describe('lanes', () => {
-  it('gives the iOS lane the trace screens under /ios, without manual sessions', () => {
+  it('gives the iOS lane the trace screens under /ios, without manual sessions or app size', () => {
     const ios = screensFor('ios')
-    expect(ios.map((x) => x.page)).toEqual(screensFor('perfetto').filter((x) => x.id !== 'manual').map((x) => x.id))
+    expect(ios.map((x) => x.page)).toEqual(screensFor('perfetto').filter((x) => x.id !== 'manual' && x.id !== 'size').map((x) => x.id))
     expect(ios.every((x) => x.path.startsWith('/ios/'))).toBe(true)
     expect(homeOf('ios')).toBe('/ios/overview')
     expect(screenByPath('/ios/memory').profiler).toBe('ios')

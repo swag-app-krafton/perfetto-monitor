@@ -416,6 +416,21 @@ class H(SimpleHTTPRequestHandler):
             from . import trend
             return self._json(trend.trend(q.get("app", [""])[0], q.get("path", [""])[0],
                                           q.get("platform", ["android"])[0] or "android"))
+        if u.path == "/api/sizes":
+            # App size: every reading of one app on one phone, newest first.
+            from . import appsize
+            app = q.get("app", [""])[0]
+            if not app:
+                return self._json({"error": "app is required"}, 400)
+            return self._json(appsize.history(app, q.get("device", [None])[0] or None))
+        if u.path == "/api/size":
+            from . import appsize
+            try:
+                sid = int(q.get("id", [""])[0])
+            except ValueError:
+                return self._json({"error": "id is required"}, 400)
+            d = appsize.detail(sid)
+            return self._json(d) if d else self._json({"error": f"no size reading {sid}"}, 404)
         if u.path == "/api/summary":
             # The body of a run's AI summary; /api/history carries only its
             # metadata, so it doesn't grow with every summary.

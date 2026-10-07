@@ -31,6 +31,7 @@ const TRACE_SCREENS: ScreenDef[] = [
   { id: 'screens', path: '/screens', label: 'Screens', code: 'SC', group: 'ANALYSE', hint: "Per-screen CPU and RAM from the app's own screen markers.", profiler: 'perfetto' },
   { id: 'trend', path: '/trend', label: 'Trend', code: 'TR', group: 'ANALYSE', hint: 'Each metric across app versions, a line per device, with its pinned benchmark dotted.', profiler: 'perfetto', ignores: ['version', 'run', 'range'] },
   { id: 'crashes', path: '/crashes', label: 'Crashes & ANRs', code: 'CR', group: 'ANALYSE', hint: 'JS exceptions, ANRs and crashes: when, on which screen, with the stack or crash log. Hangs are on Frame pacing.', profiler: 'perfetto' },
+  { id: 'size', path: '/size', label: 'App size', code: 'AS', group: 'ANALYSE', hint: 'Installed size and JS bundle of each build, by part and by JS package, each marked against the build before it.', profiler: 'perfetto', ignores: ['version', 'run', 'range'] },
   { id: 'capture', path: '/capture', label: 'Capture', code: 'CA', group: 'RUN', hint: 'Profile an app installed on the connected device.', profiler: 'perfetto' },
   { id: 'stress', path: '/stress', label: 'Stress', code: 'SS', group: 'RUN', hint: 'Repeat cold starts to separate a real regression from noise.', profiler: 'perfetto' },
   { id: 'manual', path: '/manual', label: 'Manual', code: 'MA', group: 'RUN', hint: 'Drive the app by hand while it is traced, then analyse.', profiler: 'perfetto' },
@@ -52,7 +53,8 @@ const IOS_HINTS: Record<string, string> = {
   capture: 'Profile an app installed on the booted iOS Simulator.',
   stress: 'Repeat cold starts on the simulator to separate a real change from noise.',
 }
-const IOS_SCREENS: ScreenDef[] = TRACE_SCREENS.filter((x) => x.id !== 'manual').map((x) => ({
+// App size reads installed APKs over adb, so it has no iOS lane either.
+const IOS_SCREENS: ScreenDef[] = TRACE_SCREENS.filter((x) => x.id !== 'manual' && x.id !== 'size').map((x) => ({
   ...x,
   id: `ios-${x.id}`,
   path: `/ios${x.path}`,
