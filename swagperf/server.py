@@ -135,9 +135,9 @@ def _device_payload(platform="android"):
                           "perfetto_recording": cap.manual_status(serial).get("recording", False)}}
 
 
-def _payload(limit=100):
+def _payload(limit=100, *, excluded=False):
     from . import catalogue
-    runs = store.history(limit)
+    runs = store.history(limit, excluded=excluded)
     # The verdict is the newest verdict row; an AI summary (F-023) is its own
     # kind and never replaces it. Only the summary's metadata travels here, so
     # /api/history doesn't grow with every summary: the body is /api/summary.
@@ -413,7 +413,7 @@ class H(SimpleHTTPRequestHandler):
             # The laptop copy captures; the hosted copy answers this itself (HostedH).
             return self._json({"mode": "laptop", "capture": True, "summaries": True})
         if u.path.startswith("/api/history"):
-            return self._json(_payload())
+            return self._json(_payload(excluded=q.get("excluded", [""])[0] == "1"))
         if u.path == "/api/trend":
             # F-026: every run of one app, path and platform, not the newest 100.
             from . import trend
@@ -934,9 +934,35 @@ class HostedH(H):
     def do_POST(self):
         if self._gate():
             return
-        if urlparse(self.path).path == "/api/record":
+        path = urlparse(self.path).path
+        if path == "/api/record":
             return self._record()
+        if path in ("/api/run/exclude", "/api/run/restore"):
+            return self._exclude_or_restore(path)
         super().do_POST()
+
+    def _exclude_or_restore(self, path):
+        """Exclude a run (a reason is required) or restore it (SPEC-PAY-0089 behaviour 17)."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(n) or b"{}")
+            rid = int(payload["run_id"])
+        except (ValueError, KeyError, TypeError):
+            return self._error(400, "run_id is required")
+        p = self.person or {}
+        try:
+            if path.endswith("/exclude"):
+                by = f"{p.get('name')} <{p.get('email')}>" if p.get("name") != p.get("email") else p.get("email")
+                store.exclude_run(rid, by=by, reason=payload.get("reason"))
+            else:
+                store.restore_run(rid)
+        except LookupError:
+            return self._error(404, "not_found")
+        except store.PinnedRun as e:
+            return self._error(409, str(e))
+        except ValueError as e:
+            return self._error(400, str(e))
+        return self._json({"ok": True, "run": store.recording_state(rid)})
 
     # --- recording (SPEC-PAY-0089 behaviours 9-16)
 

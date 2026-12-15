@@ -92,6 +92,7 @@ def trend(app_pkg, path_kind, platform="android", *, db=None):
         return empty
     c = store.connect(db)
     q = ("select * from runs where path_kind = ? and coalesce(platform, 'android') = ? and "
+         "excluded_at is null and "
          + ("app_pkg = ?" if app_pkg else "app_pkg is null") + " order by id")
     runs = [dict(r) for r in c.execute(q, (path_kind, platform, *([app_pkg] if app_pkg else [])))]
     steps_of = {}

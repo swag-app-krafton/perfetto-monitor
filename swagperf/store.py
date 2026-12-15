@@ -463,7 +463,7 @@ def baseline(step, *, exclude_run=None, window=20, device=None, app_pkg=None,
     or a hardware difference as a regression."""
     c = connect(db)
     q = """select sm.dur_ms from step_metrics sm join runs r on sm.run_id=r.id
-           where sm.step=?"""
+           where sm.step=? and r.excluded_at is null"""
     args = [step]
     if exclude_run:
         q += " and sm.run_id != ?"; args.append(exclude_run)
@@ -580,11 +580,14 @@ def regressions(run_id, *, z=2.5, min_delta_pct=8.0, db=None, use_benchmark=True
 def set_benchmark(run_id, *, note=None, db=None):
     """Pin a run as the reference for its own (path_kind, device) scope."""
     c = connect(db)
-    r = c.execute("select id, path_kind, device, label, app_pkg, platform, simulator "
+    r = c.execute("select id, path_kind, device, label, app_pkg, platform, simulator, excluded_at "
                   "from runs where id=?", (run_id,)).fetchone()
     if not r:
         c.close()
         raise ValueError(f"no run with id {run_id}")
+    if r["excluded_at"]:
+        c.close()
+        raise ValueError(f"run {run_id} is excluded. Restore it before pinning it as the benchmark.")
     if r["simulator"]:
         c.close()
         raise ValueError(f"run {run_id} was measured on a simulator. A benchmark defines "
@@ -995,10 +998,13 @@ def stress_list(limit=50, db=None):
     return [stress_get(i, db=db) for i in ids]
 
 
-def history(limit=100, db=None):
+def history(limit=100, db=None, *, excluded=False):
+    """The newest runs, oldest first, with their steps. An excluded run is left out
+    unless `excluded`."""
     c = connect(db)
     runs = [dict(r) for r in c.execute(
-        "select * from runs order by id desc limit ?", (limit,))]
+        "select * from runs" + ("" if excluded else " where excluded_at is null")
+        + " order by id desc limit ?", (limit,))]
     ids = [r["id"] for r in runs] or [-1]
     ph = ",".join("?" * len(ids))
     steps = [dict(r) for r in c.execute(
@@ -1190,6 +1196,43 @@ def recording_state(run_id, kind="run", db=None):
     c.close()
     return {"id": r["id"], "kind": "run", "state": r["state"], "failure": r["failure"],
             "excluded": bool(r["excluded_at"])}
+
+
+class PinnedRun(ValueError):
+    """The run is the pinned benchmark of its scope."""
+
+
+def exclude_run(run_id, *, by, reason, db=None):
+    """Exclude a run, keeping who, when and why. It stays stored, with its file, and
+    leaves baselines, trends and the default list. LookupError for no such run;
+    PinnedRun while it is a pinned benchmark; ValueError without a reason."""
+    reason = (reason or "").strip() if isinstance(reason, str) else ""
+    if not reason:
+        raise ValueError("a reason is required to exclude a run")
+    c = connect(db)
+    try:
+        if c.execute("select 1 from runs where id=?", (run_id,)).fetchone() is None:
+            raise LookupError(f"no run {run_id}")
+        if c.execute("select 1 from benchmarks where run_id=?", (run_id,)).fetchone():
+            raise PinnedRun(f"run {run_id} is a pinned benchmark. Unpin it before excluding it.")
+        c.execute("update runs set excluded_by=?, excluded_at=?, excluded_reason=? where id=?",
+                  (by, _now(), reason, run_id))
+        c.commit()
+    finally:
+        c.close()
+
+
+def restore_run(run_id, db=None):
+    """Bring an excluded run back. LookupError for no such run."""
+    c = connect(db)
+    try:
+        if c.execute("select 1 from runs where id=?", (run_id,)).fetchone() is None:
+            raise LookupError(f"no run {run_id}")
+        c.execute("update runs set excluded_by=null, excluded_at=null, excluded_reason=null where id=?",
+                  (run_id,))
+        c.commit()
+    finally:
+        c.close()
 
 
 # ---------------------------------------------------------------- app sizes
