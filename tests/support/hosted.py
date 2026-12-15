@@ -1,47 +1,23 @@
-"""The hosted copy in process, for its tests (SPEC-PAY-0089, seam H).
+"""The hosted copy, for its tests (SPEC-PAY-0089, seams H and C).
 
-`HostedCopy` starts the real request handler in hosted mode on a spare port, against a
-fresh schema of the test Postgres, a temporary folder for recorded files and the
-stand-in pool. `request` addresses each call to the internal ingress's host name,
-signed in as the stand-in person unless told otherwise.
+`HostedCopy` starts the real request handler in hosted mode on a spare port, in this
+process, against a fresh schema of the test Postgres, a temporary folder for recorded
+files and the stand-in pool. `HostedProcess` runs the same in a process of its own, for
+the command line's tests, whose laptop store must not be the hosted copy's (both are
+`store.DB`). `request` addresses each call to the internal ingress's host name, signed
+in as the stand-in person unless told otherwise.
 """
-import base64, http.client, json, tempfile, threading, time
+import base64, http.client, json, os, subprocess, sys, tempfile, threading, time
 from http.server import ThreadingHTTPServer
 
-from tests.support import PgSchema
+from tests.support import ROOT, PgSchema
 from tests.support.idp import StandInPool
 
 HOST = "internal.uat.example.test"
 
 
-class HostedCopy:
-    def __init__(self, *, start_worker=True, **overrides):
-        from swagperf import server, settings, store
-        self.schema = PgSchema()
-        self.pool = StandInPool()
-        self.files = tempfile.mkdtemp()
-        self.spool = tempfile.mkdtemp()
-        overrides.setdefault("allowed_hosts", (HOST,))
-        self.config = settings.Hosted(
-            store=self.schema.url, files=self.files, spool=self.spool,
-            oidc_issuer=self.pool.issuer, oidc_authorize=self.pool.issuer,
-            oidc_web_client_id="web-client", oidc_cli_client_id="cli-client",
-            oidc_redirect_origin=f"https://{HOST}", session_key=b"k" * 32, **overrides)
-        self._old_db = store.DB
-        store.DB = self.schema.url
-        self.app = server.hosted_app(self.config, start_worker=start_worker)
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self.app.handler)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-
-    def close(self):
-        from swagperf import store
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        self.app.stop()
-        self.pool.close()
-        store.DB = self._old_db
-        self.schema.drop()
+class _Client:
+    """Calls to a hosted copy listening on 127.0.0.1:`port`, with the stand-in `pool`."""
 
     def token(self, **kw):
         return self.pool.token(**kw)
@@ -93,3 +69,60 @@ class HostedCopy:
         status, body = self.json("GET", "/swagperf/api/history")
         assert status == 200, body
         return next((r for r in body["runs"] if r["id"] == rid), None)
+
+
+class HostedCopy(_Client):
+    def __init__(self, *, start_worker=True, **overrides):
+        from swagperf import server, settings, store
+        self.schema = PgSchema()
+        self.pool = StandInPool()
+        self.files = tempfile.mkdtemp()
+        self.spool = tempfile.mkdtemp()
+        overrides.setdefault("allowed_hosts", (HOST,))
+        self.config = settings.Hosted(
+            store=self.schema.url, files=self.files, spool=self.spool,
+            oidc_issuer=self.pool.issuer, oidc_authorize=self.pool.issuer,
+            oidc_web_client_id="web-client", oidc_cli_client_id="cli-client",
+            oidc_redirect_origin=f"https://{HOST}", session_key=b"k" * 32, **overrides)
+        self._old_db = store.DB
+        store.DB = self.schema.url
+        self.app = server.hosted_app(self.config, start_worker=start_worker)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self.app.handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        from swagperf import store
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.app.stop()
+        self.pool.close()
+        store.DB = self._old_db
+        self.schema.drop()
+
+
+class HostedProcess(_Client):
+    """The hosted copy in a process of its own, measuring as it records."""
+
+    def __init__(self, **overrides):
+        self.schema = PgSchema()
+        self.pool = StandInPool()
+        self.files, self.spool = tempfile.mkdtemp(), tempfile.mkdtemp()
+        cfg = {"store": self.schema.url, "files": self.files, "spool": self.spool,
+               "allowed_hosts": list(overrides.pop("allowed_hosts", (HOST, "127.0.0.1"))),
+               "oidc_issuer": self.pool.issuer, "oidc_authorize": self.pool.issuer,
+               "oidc_web_client_id": "web-client", "oidc_cli_client_id": "cli-client",
+               "oidc_redirect_origin": f"https://{HOST}", **overrides}
+        self.proc = subprocess.Popen([sys.executable, "-m", "tests.support.hosted_main", json.dumps(cfg)],
+                                     cwd=ROOT, stdout=subprocess.PIPE, text=True)
+        line = self.proc.stdout.readline()
+        if not line.startswith("port "):
+            self.proc.kill()
+            raise RuntimeError(f"the hosted copy did not start: {line!r}")
+        self.port = int(line.split()[1])
+
+    def close(self):
+        self.proc.terminate()
+        self.proc.wait(10)
+        self.pool.close()
+        self.schema.drop()

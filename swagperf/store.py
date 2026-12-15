@@ -1348,6 +1348,20 @@ def _audit(row, full):
     return a
 
 
+def audit_set_meta(audit_id, key, value, db=None):
+    """Set one section of an audit's metadata (as set_run_meta does for a run)."""
+    c = connect(db)
+    row = c.execute("select meta_json from flashlight_audits where id=?", (audit_id,)).fetchone()
+    if row is None:
+        c.close()
+        raise ValueError(f"no audit {audit_id}")
+    meta = json.loads(row["meta_json"] or "{}")
+    meta[key] = value
+    c.execute("update flashlight_audits set meta_json=? where id=?", (json.dumps(meta), audit_id))
+    c.commit(); c.close()
+    return meta
+
+
 def audit_get(audit_id, db=None):
     c = connect(db)
     r = c.execute("select * from flashlight_audits where id=?", (audit_id,)).fetchone()

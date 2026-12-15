@@ -8,28 +8,7 @@ from unittest import mock
 
 from tests.support import pg_url
 from tests.support.hosted import HostedCopy
-from tests.support.keychain import MemoryKeyring
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **kw):
-        return None
-
-
-def browser(url):
-    """A person's browser: the pool signs them in at once and sends them back."""
-    try:
-        urllib.request.build_opener(_NoRedirect).open(url)
-        raise AssertionError("the pool did not redirect")
-    except urllib.error.HTTPError as e:
-        assert e.code == 302, e.code
-        urllib.request.urlopen(e.headers["Location"]).read()
-
-
-def start(fn):
-    """`open_browser` runs while login waits for its callback, as a browser would."""
-    import threading
-    return lambda url: threading.Thread(target=fn, args=(url,), daemon=True).start()
+from tests.support.keychain import MemoryKeyring, browser, in_background
 
 
 class CliCase(unittest.TestCase):
@@ -55,7 +34,7 @@ class CliCase(unittest.TestCase):
 
     def login(self, **kw):
         from swagperf import cli_auth
-        return cli_auth.login(open_browser=start(browser), port=0, timeout=20, **kw)
+        return cli_auth.login(open_browser=in_background(browser), port=0, timeout=20, **kw)
 
 
 class TestLogin(CliCase):
@@ -115,7 +94,7 @@ class TestLogin(CliCase):
             q = parse_qs(urlparse(url).query)
             urllib.request.urlopen(q["redirect_uri"][0] + "?code=x&state=not-the-state").read()
         with self.assertRaises(cli_auth.SignInFailed):
-            cli_auth.login(open_browser=start(forged), port=0, timeout=10)
+            cli_auth.login(open_browser=in_background(forged), port=0, timeout=10)
         self.assertEqual(self.keys.items, {})
 
     def test_the_callback_is_the_registered_one(self):

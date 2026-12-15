@@ -42,5 +42,32 @@ class TestNoCapture(unittest.TestCase):
             self.assertEqual(status, 200, path)
 
 
+
+class TestTheEntryPoint(unittest.TestCase):
+    """`swagperf dashboard` starts the hosted copy when SWAGPERF_MODE is hosted."""
+
+    def test_hosted_mode_serves_the_hosted_copy_and_opens_no_browser(self):
+        import os
+        from unittest import mock
+        from swagperf import cli, server
+        with mock.patch.dict(os.environ, {"SWAGPERF_MODE": "hosted"}), \
+                mock.patch.object(server, "serve_hosted") as hosted, \
+                mock.patch.object(server, "serve", side_effect=AssertionError("laptop server")), \
+                mock.patch("webbrowser.open", side_effect=AssertionError("browser")):
+            self.assertEqual(cli.main(["dashboard", "-p", "8787"]), 0)
+        hosted.assert_called_once_with(8787)
+
+    def test_laptop_mode_is_unchanged(self):
+        import os
+        from unittest import mock
+        from swagperf import cli, server
+        env = {k: v for k, v in os.environ.items() if k != "SWAGPERF_MODE"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(server, "serve") as laptop, \
+                mock.patch.object(server, "serve_hosted", side_effect=AssertionError("hosted")):
+            cli.main(["dashboard", "--no-open", "-p", "8788"])
+        laptop.assert_called_once_with(8788)
+
+
 if __name__ == "__main__":
     unittest.main()

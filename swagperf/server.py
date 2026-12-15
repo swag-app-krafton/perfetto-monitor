@@ -667,6 +667,9 @@ class H(SimpleHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "job_id": jid})
+        if u.path.startswith("/api/record/"):
+            # SPEC-PAY-0089: Run details records an earlier run to the hosted copy.
+            return self._record_to_hosted(u.path[len("/api/record/"):])
         if u.path == "/api/summary/generate":
             # F-023: an AI summary of a recorded run, as a background job. It
             # never changes the run's verdict.
@@ -683,6 +686,14 @@ class H(SimpleHTTPRequestHandler):
                 return self._json({"error": str(e)}, 409)
             return self._json({"ok": True, "job_id": jid})
         return self._json({"error": "unknown endpoint"}, 404)
+
+    def _record_to_hosted(self, ref):
+        from . import recorder
+        try:
+            answers = recorder.record_ref(ref)
+        except recorder.NotRecorded as e:
+            return self._json({"error": "not_recorded", "message": str(e)}, 409)
+        return self._json({"ok": True, "recorded": answers, "lines": [recorder.describe(a) for a in answers]})
 
     def _run_meta(self, rid):
         """A run's merged metadata. The first time a run is looked at, what its
@@ -915,7 +926,8 @@ class HostedH(H):
 
     def _is_capture(self, path):
         if self.command == "POST":
-            return path in self._CAPTURE_POST
+            # /api/record/<ref> is the laptop's way to record to a hosted copy.
+            return path in self._CAPTURE_POST or path.startswith("/api/record/")
         return path.startswith(self._CAPTURE_GET)
 
     def _health(self):
