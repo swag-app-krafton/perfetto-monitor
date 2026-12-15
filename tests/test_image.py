@@ -9,7 +9,9 @@ SWAGPERF_TEST_IMAGE=1 and Docker.
 import json, os, subprocess, tempfile, unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-TAG = "swagperf:spec-pay-0089-test"
+# The release builds the image itself and tests that one, by its tag.
+PREBUILT = os.environ.get("SWAGPERF_TEST_IMAGE_TAG")
+TAG = PREBUILT or "swagperf:spec-pay-0089-test"
 # The hosted copy runs linux/amd64, as the release builds it. An Apple laptop cannot
 # run that trace processor under emulation, so there set SWAGPERF_TEST_IMAGE_PLATFORM=linux/arm64.
 PLATFORM = os.environ.get("SWAGPERF_TEST_IMAGE_PLATFORM", "linux/amd64")
@@ -31,7 +33,8 @@ class TestTheImage(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        subprocess.run(["docker", "build", "--platform", PLATFORM, "-t", TAG, ROOT], check=True)
+        if not PREBUILT:
+            subprocess.run(["docker", "build", "--platform", PLATFORM, "-t", TAG, ROOT], check=True)
         cls.config = json.loads(subprocess.run(["docker", "image", "inspect", TAG], check=True,
                                                capture_output=True, text=True).stdout)[0]["Config"]
 
