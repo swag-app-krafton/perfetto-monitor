@@ -115,5 +115,17 @@ class TestSignIn(unittest.TestCase):
         self.assertEqual(_cookies(headers)["swagperf_session"]["max-age"], "0")
 
 
+class TestTheRedirectSetting(unittest.TestCase):
+
+    def test_an_origin_or_the_whole_callback_give_the_same_callback(self):
+        """SPEC-PAY-0089/AC-3 OIDC_REDIRECT_URI may be the ingress's origin or the web
+        client's whole callback address; the callback is the same either way."""
+        from swagperf import settings
+        for value in ("https://internal.example.test", "https://internal.example.test/",
+                      "https://internal.example.test/swagperf/signin/callback"):
+            self.assertEqual(settings.load({"OIDC_REDIRECT_URI": value}).oidc_redirect_origin,
+                             "https://internal.example.test", value)
+
+
 if __name__ == "__main__":
     unittest.main()

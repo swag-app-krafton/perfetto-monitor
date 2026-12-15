@@ -800,18 +800,21 @@ class HostedH(H):
         """Answer and return True when the request is refused, outside the prefix,
         or the health check. Otherwise strip the prefix and return False."""
         cfg = self.app.config
+        u = urlparse(self.path)
+        base = cfg.base_path
+        # The ingress checks health at the task's own address, so its Host is an IP
+        # and port, never the ingress's name: the health check alone answers before
+        # the host rule. It says only whether the database is reachable.
+        if self.command == "GET" and u.path == base + "/api/health":
+            self._health()
+            return True
         err = hosted_access_error(self.command, self.headers, cfg.allowed_hosts)
         if err:
             return self._error(403, err)
-        u = urlparse(self.path)
-        base = cfg.base_path
         if u.path != base and not u.path.startswith(base + "/"):
             return self._error(404, "not_found")
         rest = u.path[len(base):] or "/"
         self.path = rest + (f"?{u.query}" if u.query else "")
-        if rest == "/api/health":
-            self._health()
-            return True
         if rest == "/api/signin-config" and self.command == "GET":
             # Open: what `swagperf login` needs to start a sign-in. The command
             # line's client is public (PKCE, no secret), so nothing here is secret.

@@ -79,7 +79,7 @@ class TestRecordMeasuresLikeTheLaptop(unittest.TestCase):
         self.assertTrue(all(s["budget_ms"] is None for s in run["steps"]))
 
     def test_a_simulator_run_keeps_the_simulator_rules(self):
-        """SPEC-PAY-0089/AC-7 a Simulator run: no budgets, at most warn, never the benchmark."""
+        """SPEC-PAY-0089/AC-7 a Simulator run: no North Star targets, at most warn, never the benchmark."""
         run = self.check_same_as_laptop(*_simulator())
         self.assertTrue(run["simulator"])
         self.assertIsNone(run["ttid_budget_ms"])

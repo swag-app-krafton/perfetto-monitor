@@ -5,9 +5,9 @@ and the shared address.
 machine's loopback (http://localhost:8790/callback, the address registered for the
 command line's client). The tokens go to the operating system's keychain through
 `keyring`, under the shared address, and never to a file. The config file holds only
-the shared address.
+the shared address and this laptop's own id.
 """
-import base64, json, os, secrets, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, json, os, secrets, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -47,15 +47,28 @@ def check_shared_url(url):
     return url.strip().rstrip("/")
 
 
-def set_shared_url(url):
-    url = check_shared_url(url)
+def _save(cfg):
     p = config_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    cfg = _config()
-    cfg["shared_url"] = url
     with open(p, "w") as fh:
         json.dump(cfg, fh, indent=2)
+
+
+def set_shared_url(url):
+    url = check_shared_url(url)
+    cfg = _config()
+    cfg["shared_url"] = url
+    _save(cfg)
     return url
+
+
+def laptop_id():
+    """This laptop's own id, made once, so a stress run's key is unique across laptops."""
+    cfg = _config()
+    if not cfg.get("laptop_id"):
+        cfg["laptop_id"] = uuid.uuid4().hex
+        _save(cfg)
+    return cfg["laptop_id"]
 
 
 def shared_url():
@@ -205,11 +218,6 @@ def id_token():
     _store(shared, {**s, "id_token": t["id_token"], "refresh_token": t.get("refresh_token") or s["refresh_token"],
                     "expires_at": int(time.time()) + int(t.get("expires_in") or 3600)})
     return t["id_token"]
-
-
-def signed_in_as():
-    tok = id_token()
-    return auth.person(_claims(tok)) if tok else None
 
 
 def logout():

@@ -6,7 +6,7 @@ one. A recording sends the Perfetto trace (for a Simulator run, the converted on
 the audit's results with the facts only the laptop knows, as the signed-in person.
 Without a sign-in nothing is sent. The laptop run then keeps the hosted run it became.
 """
-import base64, json, os, sys, urllib.error, urllib.request, uuid
+import base64, json, os, sys, urllib.error, urllib.request
 from datetime import datetime, timezone
 
 from . import cli_auth, store
@@ -17,18 +17,6 @@ PROMPT = ("Record this run to the hosted copy? Only runs from testers' devices a
 
 class NotRecorded(Exception):
     """Nothing was sent, and why."""
-
-
-def _laptop_id():
-    """This laptop's own id, so a stress run's key is unique across laptops."""
-    cfg = cli_auth._config()
-    if not cfg.get("laptop_id"):
-        cfg["laptop_id"] = uuid.uuid4().hex
-        p = cli_auth.config_path()
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as fh:
-            json.dump(cfg, fh, indent=2)
-    return cfg["laptop_id"]
 
 
 def _send(path, facts, *, kind):
@@ -101,7 +89,7 @@ def record_stress(stress_id, *, db=None):
     runs = [s for s in t["sessions"] if s.get("run_id")]
     if not runs:
         raise NotRecorded(f"stress test {stress_id} has no measured sessions")
-    key = f"{_laptop_id()}:{stress_id}"
+    key = f"{cli_auth.laptop_id()}:{stress_id}"
     answers = []
     for i, s in enumerate(runs, 1):
         answers.append(record_run(s["run_id"], db=db, stress={

@@ -54,10 +54,19 @@ class TestPrefix(unittest.TestCase):
     def test_another_host_is_refused(self):
         """SPEC-PAY-0089/AC-6 a request addressed to any host but the ingress's is refused."""
         for host in ("evil.example.test", "127.0.0.1:8787", "localhost", "internal.uat.example.test.evil.test"):
-            status, _, _ = self.h.request("GET", "/swagperf/api/health", host=host, signed_in=False)
-            self.assertEqual(status, 403, host)
-            status, _, _ = self.h.request("GET", "/swagperf/api/history", host=host)
-            self.assertEqual(status, 403, host)
+            for path in ("/swagperf/api/history", "/swagperf/", "/swagperf/signin", "/swagperf/api/signin-config"):
+                status, _, _ = self.h.request("GET", path, host=host)
+                self.assertEqual(status, 403, (host, path))
+
+    def test_the_ingress_health_check_answers_on_the_tasks_address(self):
+        """SPEC-PAY-0089/AC-2 the ingress checks health at the task's own address (an IP and
+        port as Host), so the health check answers whatever the Host; it reveals only
+        whether the database is reachable (SPEC-PAY-0089 defect D6)."""
+        for host in ("10.20.3.17:8787", "127.0.0.1:8787"):
+            status, body = self.h.json("GET", "/swagperf/api/health", host=host, signed_in=False)
+            self.assertEqual((status, body["ok"]), (200, True), host)
+        status, _, _ = self.h.request("POST", "/swagperf/api/health", host="10.20.3.17:8787", signed_in=False)
+        self.assertNotEqual(status, 200)
 
     def test_a_cross_site_origin_and_a_write_without_its_header_are_refused(self):
         """SPEC-PAY-0089/AC-6 a page of another site cannot write to the hosted copy."""

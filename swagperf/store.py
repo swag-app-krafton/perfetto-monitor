@@ -212,9 +212,9 @@ MIGRATIONS = [
     ("step_metrics", "track", "text"),
 ]
 
-# SPEC-PAY-0089: a run or Flashlight audit recorded to the hosted copy. `state`
-# is queued, measuring, measured or failed; a laptop run is measured when it
-# is stored. `content_sha` keys the recorded file in the files store and finds
+# SPEC-PAY-0089: a run or Flashlight audit recorded to the hosted copy. A run's
+# `state` is processing (waiting to be measured), measured or failed; a laptop run
+# is measured when it is stored. An audit keeps its own `state` and `error`. `content_sha` keys the recorded file in the files store and finds
 # a file recorded twice. `measurement_version` (measurement.py) says which
 # measuring code produced the numbers. An excluded run stays stored but leaves
 # baselines, trends and pins. Audits keep their own `state` and `error`.
@@ -1053,14 +1053,6 @@ def set_run_meta(run_id, key, value, db=None):
 # SPEC-PAY-0089: the hosted copy's recorded runs. A run is processing from its
 # recording until measured or failed; its id is the recording's answer.
 
-def recorded_run(content_sha, db=None):
-    """The run recorded from the file with this SHA-256, or None."""
-    c = connect(db)
-    r = c.execute("select id, state, excluded_at from runs where content_sha=?", (content_sha,)).fetchone()
-    c.close()
-    return dict(r) if r else None
-
-
 def queue_run(*, content_sha, facts, person, db=None):
     """Store a recorded run, processing. Returns (run id, True), or (the run already
     recorded from this file, False)."""
@@ -1124,11 +1116,6 @@ def waiting(db=None):
              c.execute("select id, recorded_at from flashlight_audits where state='processing'")]
     c.close()
     return [(kind, i) for kind, i, _ in sorted(rows, key=lambda r: (r[2], r[0] == "audit", r[1]))]
-
-
-def processing_runs(db=None):
-    """Ids of the runs waiting to be measured, oldest first."""
-    return [i for kind, i in waiting(db) if kind == "run"]
 
 
 def set_audit_state(audit_id, state, error=None, db=None):

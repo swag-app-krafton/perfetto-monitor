@@ -44,7 +44,7 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 
 ### T3 — Serve the hosted copy under its prefix, with health and its host rule
 - **Files:** `swagperf/settings.py`, `swagperf/server.py`
-- **Change:** hosted mode reads its settings; strips `/swagperf` before routing and answers nothing outside it; `/swagperf/api/health` checks the database; `access_error` admits only the configured host in hosted mode, loopback rules unchanged on the laptop; binds `0.0.0.0` only in hosted mode.
+- **Change:** hosted mode reads its settings; strips `/swagperf` before routing and answers nothing outside it; `/swagperf/api/health` checks the database; `access_error` admits only the configured host in hosted mode, loopback rules unchanged on the laptop; binds `0.0.0.0` only in hosted mode. Departure: From code review: the health check answers before the host rule, because the ingress checks it at the task's own address (an IP and port as Host); every other route keeps the rule (spec defect D6, awaiting its ruling).
 - **Blocked by:** T2, tests/T1, tests/T3
 - **Covers:** AC-1, AC-2, AC-6
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_prefix tests.test_server_security -v`
@@ -62,7 +62,7 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 
 ### T5 — Require the sign-in on every hosted route but health
 - **Files:** `swagperf/auth.py`, `swagperf/server.py`, `swagperf/settings.py`
-- **Change:** ID-token check (issuer, audience = web or CLI client, expiry, `token_use=id`, keys from the pool's JWKS, cached); browser PKCE sign-in, callback and sign-out under `/swagperf/signin…`; a signed session cookie; pages redirect, API calls get 401; no roles; `/api/me` answers the signed-in person.
+- **Change:** ID-token check (issuer, audience = web or CLI client, expiry, `token_use=id`, keys from the pool's JWKS, cached); browser PKCE sign-in, callback and sign-out under `/swagperf/signin…`; a signed session cookie; pages redirect, API calls get 401; no roles; `/api/me` answers the signed-in person. Departure: From code review: `OIDC_REDIRECT_URI` may name the ingress or the web client's whole callback; only its scheme and host are kept.
 - **Blocked by:** T3, tests/T5
 - **Covers:** AC-3, AC-4
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_signin -v`

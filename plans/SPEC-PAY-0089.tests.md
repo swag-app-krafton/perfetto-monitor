@@ -41,7 +41,7 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 
 ### T3 — Prefix, health and host
 - **Files:** `tests/test_hosted_prefix.py`
-- **Change:** pages, assets and API under `/swagperf` only; health 200 without sign-in, not 200 with the database stopped; a foreign host refused; laptop T-001 tests run untouched.
+- **Change:** pages, assets and API under `/swagperf` only; health 200 without sign-in, not 200 with the database stopped; a foreign host refused; laptop T-001 tests run untouched. Departure: From code review: the health check is tested at the task's own address, and the host rule on every other route (D6).
 - **Blocked by:** T1
 - **Covers:** AC-1, AC-2, AC-6
 - **Verify:** `git diff --exit-code origin/main -- tests/test_server_security.py && SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_prefix tests.test_server_security -v`
@@ -77,7 +77,7 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 
 ### T7 — Recording measures like the laptop (three kinds of Perfetto trace)
 - **Files:** `tests/test_hosted_record.py`, `tests/support/hosted.py`
-- **Change:** an instrumented app's synthetic trace, another app's (`synth_android`) and a converted Simulator trace each give the same metrics and rules verdict as `extract_any` + `heuristic` on the laptop; 202 then processing then measured; the Simulator run has no budgets, at most warn, cannot be pinned; recorder and time kept. Departure: The Simulator trace is the synthetic one from `swagperf/synth_ios.py`, so no fixture file was added.
+- **Change:** an instrumented app's synthetic trace, another app's (`synth_android`) and a converted Simulator trace each give the same metrics and rules verdict as `extract_any` + `heuristic` on the laptop; 202 then processing then measured; the Simulator run has no North Star targets, at most warn, cannot be pinned; recorder and time kept. Departure: The Simulator trace is the synthetic one from `swagperf/synth_ios.py`, so no fixture file was added.
 - **Blocked by:** T1
 - **Covers:** AC-7, AC-10
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_record -v`

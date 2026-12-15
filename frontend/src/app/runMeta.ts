@@ -71,8 +71,9 @@ function recording(run: Run): { title: string; items: Description[] }[] {
       items: [
         { term: 'Recorded by', value: recorder(run) },
         { term: 'Recorded at', value: run.recorded_at && `${shortDate(run.recorded_at, true)} (${run.recorded_at})` },
-        { term: 'State', value: st.word === 'Failed' && st.detail ? `Failed: ${st.detail}` : st.word },
+        { term: 'State', value: run.state === 'failed' && st.detail ? `Failed: ${st.detail}` : st.word },
         { term: 'Measurement version', value: run.measurement_version, mono: true },
+        { term: 'Verdict from', value: 'The rules. The hosted copy never asks a model, so a verdict a model gave on the laptop is not kept here.' },
       ],
     },
   ]

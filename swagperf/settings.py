@@ -6,7 +6,7 @@ definition.
 """
 import os
 from dataclasses import dataclass, field
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 
 def mode():
@@ -72,6 +72,12 @@ def _session_key(env):
     return value.encode()
 
 
+def _origin(url):
+    """The scheme and host of `url`: the setting may name the ingress or the whole callback."""
+    u = urlparse(url.strip())
+    return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else url.strip().rstrip("/")
+
+
 def load(env=None):
     """The hosted copy's settings from `env` (the process's environment by default)."""
     env = os.environ if env is None else env
@@ -87,6 +93,6 @@ def load(env=None):
         oidc_authorize=env.get("OIDC_AUTHORIZE_HOST", ""),
         oidc_web_client_id=env.get("OIDC_WEB_CLIENT_ID", ""),
         oidc_cli_client_id=env.get("OIDC_CLI_CLIENT_ID", ""),
-        oidc_redirect_origin=env.get("OIDC_REDIRECT_URI", "").rstrip("/"),
+        oidc_redirect_origin=_origin(env.get("OIDC_REDIRECT_URI", "")),
         session_key=_session_key(env),
     )

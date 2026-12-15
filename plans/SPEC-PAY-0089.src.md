@@ -38,7 +38,7 @@ so `vite.config.ts` does not change); the mode from `/api/mode`.
 
 ### T3 — Show who recorded a run, its state and its measurement version
 - **Files:** `frontend/src/api/types.ts`, `frontend/src/app/RunDetails.tsx`, `frontend/src/features/history/`, `frontend/src/app/runMeta.ts`, `frontend/src/app/runMeta.test.ts`
-- **Change:** runs list and Run details show recorder, when, processing / measured / failed with reason, and the measurement version. Departure: The runs list shows "Recorded by" in the hosted copy, and a Processing or Failed badge on a run not yet measured.
+- **Change:** runs list and Run details show recorder, when, processing / measured / failed with reason, and the measurement version. Departure: The runs list shows "Recorded by" in the hosted copy, and a Processing or Failed badge on a run not yet measured. From code review: Run details say the verdict is the rules', never a model's (D1).
 - **Blocked by:** swagperf/T9
 - **Covers:** AC-10, AC-12, AC-14
 - **Verify:** `cd frontend && npx vitest run src/app/runMeta.test.ts`

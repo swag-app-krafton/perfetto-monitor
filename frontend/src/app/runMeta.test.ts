@@ -102,6 +102,8 @@ describe('a recorded run on the hosted copy', () => {
     expect(value('Recorded by')).toBe('Asha Rao <asha@example.com>')
     expect(value('State')).toBe('Measured')
     expect(value('Measurement version')).toBe('3f9a2c1b7d4e')
+    // SPEC-PAY-0089 D1: the hosted verdict is always the rules', whatever gave the laptop's.
+    expect(value('Verdict from')).toBe("The rules. The hosted copy never asks a model, so a verdict a model gave on the laptop is not kept here.")
     const failed = sections({ ...hosted, state: 'failed', failure: 'No steps' } as unknown as Run, empty).find((s) => s.title === 'Recording')!
     expect(failed.items.find((i) => i.term === 'State')!.value).toBe('Failed: No steps')
   })

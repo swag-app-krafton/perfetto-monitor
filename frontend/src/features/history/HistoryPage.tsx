@@ -136,8 +136,8 @@ export function HistoryPage() {
                     {r.excluded_at && (
                       <Badge title={`Excluded by ${r.excluded_by ?? 'someone'}: ${r.excluded_reason ?? ''}`}>Excluded</Badge>
                     )}
-                    {rec && rec.word !== 'Measured' && (
-                      <Badge tone={rec.tone === 'fail' ? 'accent' : 'neutral'} title={rec.detail ?? undefined}>
+                    {rec && r.state !== 'measured' && (
+                      <Badge tone={r.state === 'failed' ? 'accent' : 'neutral'} title={rec.detail ?? undefined}>
                         {rec.word}
                       </Badge>
                     )}
