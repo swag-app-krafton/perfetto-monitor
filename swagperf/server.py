@@ -811,6 +811,10 @@ class HostedH(H):
             return self._redirect(f"{base}/signin?" + urlencode({"next": self.path}))
         if self._is_capture(rest):
             return self._error(404, "not_found")
+        if self.command == "POST" and rest in self._MODEL_POST:
+            # Model summaries are off in the hosted copy: answered here, before any
+            # code that would read a model key or reach a model runs.
+            return self._error(403, "summaries_off")
         if rest == "/api/mode":
             return self._json({"mode": "hosted", "capture": False, "summaries": False}) or True
         if rest == "/api/me":
@@ -900,6 +904,7 @@ class HostedH(H):
     # --- no capture in the hosted copy (SPEC-PAY-0089 behaviour 5)
 
     _CAPTURE_GET = ("/api/device", "/api/manual/", "/api/jobs", "/api/tokens")
+    _MODEL_POST = ("/api/summary/generate", "/api/copilot/ask")
     _CAPTURE_POST = ("/api/capture/start", "/api/stress/start", "/api/manual/start", "/api/manual/stop",
                      "/api/manual/abort", "/api/audit/start")
 
