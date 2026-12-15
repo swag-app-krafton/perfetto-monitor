@@ -4,8 +4,10 @@ Keeps enough history that a regression is defined against the trailing baseline
 of the same (app_version-independent) step on the same device, rather than
 against a hand-picked number.
 """
-import sqlite3, json, os, statistics
+import json, os, statistics
 from datetime import datetime, timezone
+
+from . import db as _db
 
 DB = os.environ.get("SWAGPERF_DB", os.path.join(os.path.dirname(__file__), "..", "history.db"))
 
@@ -217,12 +219,10 @@ def _write_stability(c, rid, metrics):
 
 
 def connect(db=None):
-    c = sqlite3.connect(db or DB)
-    c.row_factory = sqlite3.Row
-    c.executescript(SCHEMA)
+    c = _db.connect(db or DB)
+    _db.apply_schema(c, SCHEMA)
     for table, col, decl in MIGRATIONS:
-        have = {r["name"] for r in c.execute(f"pragma table_info({table})")}
-        if col not in have:
+        if col not in _db.columns(c, table):
             c.execute(f"alter table {table} add column {col} {decl}")
     c.commit()
     return c
