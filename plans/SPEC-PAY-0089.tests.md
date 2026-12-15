@@ -23,21 +23,21 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 
 ### T1 — Harness: the hosted copy on a port, a stand-in identity provider, a test database
 - **Files:** `tests/support/__init__.py`, `tests/support/hosted.py`, `tests/support/idp.py`
-- **Change:** start `server.H` in hosted mode against `SWAGPERF_TEST_PG_URL` (a fresh schema per test class) and a temp files folder; mint ID tokens (right, expired, other issuer, other client) from a local RSA key and serve its JWKS.
+- **Change:** (`__init__.py` holds the test-database helpers) start `server.H` in hosted mode against `SWAGPERF_TEST_PG_URL` (a fresh schema per test class) and a temp files folder; mint ID tokens (right, expired, other issuer, other client) from a local RSA key and serve its JWKS.
 - **Blocked by:** swagperf/T1
 - **Covers:** none
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.support.hosted -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8107b07
 
 ### T2 — Storage tests run against both stores
-- **Files:** `tests/test_store_backends.py`, `tests/fixtures/schema_before_0089.sql`
-- **Change:** one suite (record, baseline, benchmark, compare, sizes, audits) run on SQLite and on Postgres; each store brings the pre-0089 schema up to date at connect.
+- **Files:** `tests/test_store_backends.py`
+- **Change:** one suite (record, baseline, benchmark, compare, sizes, audits) run on SQLite and on Postgres; each store brings the pre-0089 schema up to date at connect. Departure: the pre-0089 schema is written inline in the test, so there is no fixture file.
 - **Blocked by:** swagperf/T1
 - **Covers:** AC-15
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_store_backends -v` (fails until swagperf/T2)
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8e0df98
 
 ### T3 — Prefix, health and host
 - **Files:** `tests/test_hosted_prefix.py`
@@ -45,8 +45,8 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 - **Blocked by:** T1
 - **Covers:** AC-1, AC-2, AC-6
 - **Verify:** `git diff --exit-code origin/main -- tests/test_server_security.py && SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_prefix tests.test_server_security -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8107b07
 
 ### T4 — No capture in the hosted copy
 - **Files:** `tests/test_hosted_modes.py`
@@ -54,8 +54,8 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 - **Blocked by:** T1
 - **Covers:** AC-5
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_modes -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8107b07
 
 ### T5 — Sign-in
 - **Files:** `tests/test_hosted_signin.py`
@@ -63,8 +63,8 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 - **Blocked by:** T1
 - **Covers:** AC-3, AC-4
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_signin -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** in progress
+- **Commit:** 8107b07
 
 ### T6 — Files store contract, local and S3
 - **Files:** `tests/test_blobs.py`
@@ -72,8 +72,8 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 - **Blocked by:** none
 - **Covers:** none
 - **Verify:** `.venv/bin/python -m unittest tests.test_blobs -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 3389cea
 
 ### T7 — Recording measures like the laptop (three kinds of Perfetto trace)
 - **Files:** `tests/test_hosted_record.py`, `tests/fixtures/ios_sim_converted.pftrace`
@@ -135,8 +135,8 @@ without `SWAGPERF_TEST_PG_URL`, and fail without it when `CI` is set. `tests/tes
 - **Blocked by:** T1
 - **Covers:** AC-14
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_remeasure tests.test_measurement_version -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** in progress
+- **Commit:** 536844b
 
 ### T14 — No model calls
 - **Files:** `tests/test_hosted_no_model.py`

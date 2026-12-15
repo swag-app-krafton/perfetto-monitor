@@ -25,22 +25,22 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 - **Terms** (pay/GLOSSARY.md), in code and pages: hosted copy, Perfetto trace, app catalogue, Flashlight audit, Simulator run, path kind, baseline, pinned benchmark, excluded run, measurement version.
 
 ### T1 — Route every database access through one adapter (prefactor, SQLite only)
-- **Files:** `swagperf/db.py`, `swagperf/store.py`, `swagperf/cli.py`, `swagperf/server.py`, `swagperf/trend.py`, `swagperf/triage.py`, `swagperf/reset.py`
-- **Change:** `db.connect()` returns today's SQLite connection behind a small interface (execute with `?`, dict rows, inserted id); `store.connect()` and the five direct callers use it. No behaviour change.
+- **Files:** `swagperf/db.py`, `swagperf/store.py`
+- **Change:** `db.connect()` returns today's SQLite connection behind a small interface (execute with `?`, dict rows, inserted id); `store.connect()` uses it. No behaviour change. Departure: the other modules listed at planning already reach the database through `store.connect()`, so they did not change.
 - **Blocked by:** none
 - **Covers:** none
 - **Verify:** `.venv/bin/python -m unittest discover -s tests` (all existing tests pass)
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8e0df98
 
 ### T2 — Add the Postgres backend
 - **Files:** `swagperf/db.py`, `swagperf/store.py`
-- **Change:** Postgres connection (psycopg, dict rows), `?`→`%s`, inserted id by `returning id`, schema translated (identity keys), migrations read the catalog instead of `pragma`, `insert or replace` written as `on conflict … do update`; password or a short-lived RDS token from the task role when none is given.
+- **Change:** Postgres connection (psycopg, dict rows), `?`→`%s`, inserted id by `returning id`, schema translated (identity keys), migrations read the catalog instead of `pragma`, `insert or replace` written as `on conflict … do update`; password or a short-lived RDS token from the task role when none is given (the token's region comes from `SWAGPERF_DB_IAM_REGION`, a setting added in this task).
 - **Blocked by:** T1, tests/T2
 - **Covers:** AC-15
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_store_backends -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8e0df98
 
 ### T3 — Serve the hosted copy under its prefix, with health and its host rule
 - **Files:** `swagperf/settings.py`, `swagperf/server.py`
@@ -48,8 +48,8 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 - **Blocked by:** T2, tests/T1, tests/T3
 - **Covers:** AC-1, AC-2, AC-6
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_prefix tests.test_server_security -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8107b07
 
 ### T4 — Turn off capture in the hosted copy
 - **Files:** `swagperf/server.py`, `swagperf/settings.py`
@@ -57,17 +57,17 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 - **Blocked by:** T3, tests/T4
 - **Covers:** AC-5
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_modes -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8107b07
 
 ### T5 — Require the sign-in on every hosted route but health
 - **Files:** `swagperf/auth.py`, `swagperf/server.py`, `swagperf/settings.py`
-- **Change:** ID-token check (issuer, audience = web or CLI client, expiry, `token_use=id`, keys from the pool's JWKS, cached); browser PKCE sign-in, callback and sign-out under `/swagperf/signin…`; a signed session cookie; pages redirect, API calls get 401; no roles.
+- **Change:** ID-token check (issuer, audience = web or CLI client, expiry, `token_use=id`, keys from the pool's JWKS, cached); browser PKCE sign-in, callback and sign-out under `/swagperf/signin…`; a signed session cookie; pages redirect, API calls get 401; no roles; `/api/me` answers the signed-in person.
 - **Blocked by:** T3, tests/T5
 - **Covers:** AC-3, AC-4
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_signin -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8107b07
 
 ### T6 — Keep recorded files in a local folder or an S3 bucket
 - **Files:** `swagperf/blobs.py`, `swagperf/settings.py`
@@ -75,17 +75,17 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 - **Blocked by:** tests/T6
 - **Covers:** none
 - **Verify:** `.venv/bin/python -m unittest tests.test_blobs -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 3389cea
 
 ### T7 — Compute the measurement version
 - **Files:** `swagperf/measurement.py`
-- **Change:** SHA-256 over `extract.py`, `derive.py`, `budgets.py`, `stability.py`, the app catalogue and `flashlight/summary.js`.
+- **Change:** the first 16 hex digits of a SHA-256 over each measuring file's path and bytes: `extract.py`, `derive.py`, `stability.py`, `screens.py`, `convert_ios.py`, `budgets.py`, `catalogue.py`, `apps.json`, `analyst.py` and `flashlight/summary.js`. Departure: `screens.py`, `convert_ios.py`, `catalogue.py` and `analyst.py` were added, because each changes a stored number or verdict.
 - **Blocked by:** none
 - **Covers:** none
 - **Verify:** `.venv/bin/python -m unittest tests.test_measurement_version -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 536844b
 
 ### T8 — Add the recording columns to both stores
 - **Files:** `swagperf/store.py`
