@@ -25,6 +25,9 @@ class Hosted:
     allowed_hosts: tuple = ()
     store: str = ""
     files: str = ""
+    # Where a recorded file waits on the task's own disk until it is measured. It
+    # reaches `files` only once accepted, so a refused one is never kept.
+    spool: str = ""
     measure_workers: int = 1
     oidc_issuer: str = ""
     # The pool's sign-in domain, with or without its scheme (https when without).
@@ -78,6 +81,7 @@ def load(env=None):
         allowed_hosts=hosts,
         store=_store_url(env),
         files=env.get("SWAGPERF_FILES", ""),
+        spool=env.get("SWAGPERF_SPOOL", ""),
         measure_workers=int(env.get("SWAGPERF_MEASURE_WORKERS", "1")),
         oidc_issuer=env.get("OIDC_ISSUER", "").rstrip("/"),
         oidc_authorize=env.get("OIDC_AUTHORIZE_HOST", ""),

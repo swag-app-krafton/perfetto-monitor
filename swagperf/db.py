@@ -27,9 +27,16 @@ def connect(target):
     return c
 
 
+SCHEMA_LOCK = 89089  # any number of our own: the advisory lock's key
+
+
 def apply_schema(c, schema):
     """Create every table and index of `schema` that does not exist yet."""
     if isinstance(c, _PgConnection):
+        # Two tasks start together during a rolling deploy, and Postgres refuses
+        # two concurrent `create table if not exists` of one table. The lock is
+        # held until the caller commits, so the migrations after it are covered too.
+        c.execute("select pg_advisory_xact_lock(%d)" % SCHEMA_LOCK)
         c.run_script(_pg_ddl(schema))
     else:
         c.executescript(schema)
@@ -48,7 +55,7 @@ def columns(c, table):
 
 # Tables whose key is not an `id` column: an insert into one returns no id, and
 # SQLite's `insert or replace` on one becomes an upsert on this key.
-_KEYS = {"benchmarks": "scope", "app_size_probes": "probe_key"}
+_KEYS = {"benchmarks": "scope", "app_size_probes": "probe_key", "recording_refusals": "run_id"}
 
 
 def _pg_ddl(schema):

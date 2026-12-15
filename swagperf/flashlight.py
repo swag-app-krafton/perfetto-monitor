@@ -104,3 +104,34 @@ def reset_atrace(serial):
                     "pkill -f '[B]AMPerfProfiler'; atrace --async_stop >/dev/null 2>&1; true"],
                    capture_output=True, timeout=60)
     return True
+
+
+def finished(results):
+    """Whether Flashlight's results are of a finished audit: one iteration at least
+    succeeded, as the laptop marks an audit done (jobs.py)."""
+    its = results.get("iterations") if isinstance(results, dict) else None
+    return bool(its) and any(isinstance(it, dict) and it.get("status") == "SUCCESS"
+                             and not it.get("isRetriedIteration") for it in its)
+
+
+# summary.js's summarise(), run on a results file: the summary audit.js writes
+# beside the results on the laptop, computed by the same code.
+_SUMMARISE = """
+const fs = require("fs");
+const {summarise} = require("./summary");
+const [results, failure] = process.argv.slice(1);
+const out = summarise(JSON.parse(fs.readFileSync(results, "utf8")), failure ? new Error(failure) : null);
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def summarise(results_path, failure=None, timeout=120):
+    """The summary of a Flashlight results file, by flashlight/summary.js."""
+    status = runner_status()
+    if not status["ready"]:
+        raise RuntimeError(status["reason"])
+    p = subprocess.run(["node", "-e", _SUMMARISE, os.path.abspath(results_path), failure or ""],
+                       cwd=RUNNER, capture_output=True, text=True, timeout=timeout)
+    if p.returncode:
+        raise RuntimeError(f"summary.js failed: {(p.stderr or p.stdout).strip()[-400:]}")
+    return json.loads(p.stdout)

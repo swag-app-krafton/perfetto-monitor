@@ -5,7 +5,7 @@ fresh schema of the test Postgres, a temporary folder for recorded files and the
 stand-in pool. `request` addresses each call to the internal ingress's host name,
 signed in as the stand-in person unless told otherwise.
 """
-import http.client, json, tempfile, threading
+import base64, http.client, json, tempfile, threading, time
 from http.server import ThreadingHTTPServer
 
 from tests.support import PgSchema
@@ -20,8 +20,9 @@ class HostedCopy:
         self.schema = PgSchema()
         self.pool = StandInPool()
         self.files = tempfile.mkdtemp()
+        self.spool = tempfile.mkdtemp()
         self.config = settings.Hosted(
-            allowed_hosts=(HOST,), store=self.schema.url, files=self.files,
+            allowed_hosts=(HOST,), store=self.schema.url, files=self.files, spool=self.spool,
             oidc_issuer=self.pool.issuer, oidc_authorize=self.pool.issuer,
             oidc_web_client_id="web-client", oidc_cli_client_id="cli-client",
             oidc_redirect_origin=f"https://{HOST}", session_key=b"k" * 32, **overrides)
@@ -68,3 +69,26 @@ class HostedCopy:
     def json(self, method, path, body=None, **kw):
         status, headers, data = self.request(method, path, body, **kw)
         return status, (json.loads(data) if data else None)
+
+    def record(self, data, facts, **kw):
+        """Record a file with its facts, as the laptop does: (status, answer)."""
+        h = {"X-Swagperf-Facts": base64.b64encode(json.dumps(facts).encode()).decode(),
+             "Content-Type": "application/octet-stream", **kw.pop("headers", {})}
+        return self.json("POST", "/swagperf/api/record", data, headers=h, **kw)
+
+    def wait(self, rid, *, kind="run", until=("measured", "failed", "refused"), timeout=60):
+        """The recording's state once it is one of `until`."""
+        end = time.time() + timeout
+        while True:
+            status, body = self.json("GET", f"/swagperf/api/record?kind={kind}&id={rid}")
+            if status == 200 and body["state"] in until:
+                return body
+            if time.time() > end:
+                raise AssertionError(f"recording {rid} still {body} after {timeout}s")
+            time.sleep(0.1)
+
+    def run(self, rid):
+        """The run as the runs list shows it, or None."""
+        status, body = self.json("GET", "/swagperf/api/history")
+        assert status == 200, body
+        return next((r for r in body["runs"] if r["id"] == rid), None)

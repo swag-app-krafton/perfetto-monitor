@@ -20,6 +20,19 @@ class FilesContract:
         finally:
             os.remove(path)
 
+    def test_put_a_file_from_disk(self):
+        data = os.urandom(3 * 1024 * 1024 + 7)
+        fd, src = tempfile.mkstemp()
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        sha = self.files.put_file(src)
+        self.assertEqual(sha, hashlib.sha256(data).hexdigest())
+        self.assertTrue(os.path.exists(src))  # the caller's file is left alone
+        path = self.files.fetch(sha)
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), data)
+        os.remove(path); os.remove(src)
+
     def test_put_twice_keeps_one(self):
         self.assertEqual(self.files.put(b"x"), self.files.put(b"x"))
 

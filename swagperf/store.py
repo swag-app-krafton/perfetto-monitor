@@ -4,7 +4,7 @@ Keeps enough history that a regression is defined against the trailing baseline
 of the same (app_version-independent) step on the same device, rather than
 against a hand-picked number.
 """
-import json, os, statistics
+import json, os, statistics, threading
 from datetime import datetime, timezone
 
 from . import db as _db
@@ -154,6 +154,15 @@ create table if not exists app_size_probes (
   probe_key text primary key,
   size_id integer not null references app_sizes(id) on delete cascade
 );
+
+-- SPEC-PAY-0089: a recording the hosted copy refused (its Perfetto trace never
+-- saw the app). The run and its file are gone; this keeps only the answer the
+-- recorder polls for, under the id it was given.
+create table if not exists recording_refusals (
+  run_id integer primary key,
+  reason text not null,
+  refused_at text not null
+);
 """
 
 BENCH_ANY = "*"
@@ -224,6 +233,9 @@ RECORDING_COLUMNS = {
 MIGRATIONS += [("runs", col, decl) for col, decl in RECORDING_COLUMNS.items()]
 MIGRATIONS += [("flashlight_audits", col, decl) for col, decl in RECORDING_COLUMNS.items()
                if col not in ("state", "failure")]
+# A stress run recorded to the hosted copy: the laptop's own key for it, so its
+# sessions, recorded one by one, find the one stress record.
+MIGRATIONS += [("stress_tests", "recorded_key", "text")]
 
 
 def _stability_cols(metrics):
@@ -240,14 +252,36 @@ def _write_stability(c, rid, metrics):
               (*_stability_cols(metrics), rid))
 
 
+_UP_TO_DATE = set()           # Postgres stores this process has brought up to date
+_SCHEMA_LOCK = threading.Lock()
+
+
 def connect(db=None):
-    c = _db.connect(db or DB)
+    target = db or DB
+    c = _db.connect(target)
+    if target in _UP_TO_DATE:
+        return c
+    with _SCHEMA_LOCK:
+        _bring_up_to_date(c)
+    # A SQLite file can be deleted and made again under the same path (tests, a
+    # reset), so it is checked at every connect, as it always was; it is cheap.
+    if _db.is_postgres(target):
+        _UP_TO_DATE.add(target)
+    return c
+
+
+def _bring_up_to_date(c):
     _db.apply_schema(c, SCHEMA)
     for table, col, decl in MIGRATIONS:
         if col not in _db.columns(c, table):
             c.execute(f"alter table {table} add column {col} {decl}")
+    # After the migrations, which add content_sha to an earlier store: one run per
+    # recorded file, even when two recordings of it arrive at once.
+    for table, col in (("runs", "content_sha"), ("flashlight_audits", "content_sha"),
+                       ("stress_tests", "recorded_key")):
+        c.execute(f"create unique index if not exists {table}_{col} on {table} ({col}) "
+                  f"where {col} is not null")
     c.commit()
-    return c
 
 
 def record(metrics, *, label=None, git_sha=None, app_version=None,
@@ -719,6 +753,25 @@ def compare(run_id, base_id, *, db=None, min_delta_pct=5.0):
     }
 
 
+def _write_measures(c, rid, m):
+    """Replace a stored run's measured numbers and steps with `m`'s."""
+    c.execute("delete from step_metrics where run_id=?", (rid,))
+    _insert_steps(c, rid, m["steps"])
+    f, mem = m["frames"], m.get("memory", {})
+    c.execute("""update runs set ttff_ms=?, slow_pct=?, janky_pct=?,
+                 thermal_drift_pct=?, peak_rss_mb=?, rss_growth_mb=?,
+                 breaches_json=?, violations_json=?, frames_json=?, memory_json=?,
+                 platform=?, simulator=?
+                 where id=?""",
+              (m["startup"]["time_to_first_camera_frame_ms"], f["slow_pct"],
+               f["janky_pct"], f["thermal_drift_pct"],
+               mem.get("rss", {}).get("peak_mb"), mem.get("rss", {}).get("growth_mb"),
+               json.dumps(m["breaches"]), json.dumps(m["ordering_violations"]),
+               json.dumps(f), json.dumps(mem),
+               m.get("platform") or "android", int(bool(m.get("simulator"))), rid))
+    _write_stability(c, rid, m)
+
+
 def reextract(db=None, extractor=None):
     """Recompute step metrics for every run whose trace file still exists.
 
@@ -754,21 +807,7 @@ def reextract(db=None, extractor=None):
                                       app_pkg=r["app_pkg"])
             m.setdefault("app_pkg", r["app_pkg"])
             m.setdefault("derived", False)
-        c.execute("delete from step_metrics where run_id=?", (r["id"],))
-        _insert_steps(c, r["id"], m["steps"])
-        f, mem = m["frames"], m.get("memory", {})
-        c.execute("""update runs set ttff_ms=?, slow_pct=?, janky_pct=?,
-                     thermal_drift_pct=?, peak_rss_mb=?, rss_growth_mb=?,
-                     breaches_json=?, violations_json=?, frames_json=?, memory_json=?,
-                     platform=?, simulator=?
-                     where id=?""",
-                  (m["startup"]["time_to_first_camera_frame_ms"], f["slow_pct"],
-                   f["janky_pct"], f["thermal_drift_pct"],
-                   mem.get("rss", {}).get("peak_mb"), mem.get("rss", {}).get("growth_mb"),
-                   json.dumps(m["breaches"]), json.dumps(m["ordering_violations"]),
-                   json.dumps(f), json.dumps(mem),
-                   m.get("platform") or "android", int(bool(m.get("simulator"))), r["id"]))
-        _write_stability(c, r["id"], m)
+        _write_measures(c, r["id"], m)
         fresh[r["id"]] = m
         done += 1
     c.commit(); c.close()
@@ -807,6 +846,78 @@ def stress_finish(stress_id, *, state="done", error=None, db=None):
     c.execute("update stress_tests set state=?, error=?, finished=? where id=?",
               (state, error, datetime.now(timezone.utc).isoformat(timespec="seconds"),
                stress_id))
+    c.commit(); c.close()
+
+
+def stress_link(stress, run_id, *, app_pkg, device=None, db=None):
+    """Make a recorded run session `stress["seq"]` of the stress record the laptop
+    calls `stress["key"]`, making that record on its first session."""
+    c = connect(db)
+    try:
+        for attempt in (1, 2):
+            r = c.execute("select id from stress_tests where recorded_key=?", (stress["key"],)).fetchone()
+            if r:
+                sid = r["id"]
+                break
+            try:
+                sid = c.execute("""insert into stress_tests (ts, app_pkg, device, label, sessions_requested,
+                        cold, duration_ms, state, platform, recorded_key) values (?,?,?,?,?,?,?,'running',?,?)""",
+                    (_now(), app_pkg, device, stress.get("label"), stress["of"], int(stress["cold"]),
+                     stress.get("duration_ms"), stress.get("platform") or "android", stress["key"])).lastrowid
+                for i in range(stress["of"]):
+                    c.execute("insert into stress_sessions (stress_id, seq, state) values (?,?,'pending')",
+                              (sid, i + 1))
+                c.commit()
+                break
+            except Exception:
+                c.rollback()  # another session made it first: read it
+                if attempt == 2:
+                    raise
+        have = c.execute("select id from stress_sessions where stress_id=? and seq=?",
+                         (sid, stress["seq"])).fetchone()
+        if have:
+            c.execute("update stress_sessions set run_id=?, state='pending', error=null where id=?",
+                      (run_id, have["id"]))
+        else:
+            c.execute("insert into stress_sessions (stress_id, seq, run_id, state) values (?,?,?,'pending')",
+                      (sid, stress["seq"], run_id))
+        c.execute("update stress_tests set state='running', finished=null where id=?", (sid,))
+        c.commit()
+        return sid
+    finally:
+        c.close()
+
+
+def stress_settle(run_id, *, state, ttid_ms=None, error=None, refused=False, db=None):
+    """Close the stress session of a recorded run, if it is one: done with its startup
+    time, or error with its reason. A refused run is about to be removed, so its
+    session lets go of it. The stress record is finished once no session is
+    pending: done when one at least is done, as on the laptop."""
+    c = connect(db)
+    s = c.execute("select id, stress_id from stress_sessions where run_id=?", (run_id,)).fetchone()
+    if s is None:
+        c.close()
+        return
+    c.execute("update stress_sessions set state=?, ttid_ms=?, error=?, run_id=? where id=?",
+              (state, ttid_ms, error, None if refused else run_id, s["id"]))
+    left = c.execute("select count(*) as n from stress_sessions where stress_id=? and state='pending'",
+                     (s["stress_id"],)).fetchone()["n"]
+    if not left:
+        ok = c.execute("select count(*) as n from stress_sessions where stress_id=? and state='done'",
+                       (s["stress_id"],)).fetchone()["n"]
+        c.execute("update stress_tests set state=?, error=?, finished=? where id=?",
+                  ("done" if ok else "error", None if ok else "every session failed to observe the app",
+                   _now(), s["stress_id"]))
+    c.commit(); c.close()
+
+
+def stress_reopen(run_id, db=None):
+    """A failed run recorded again: its stress session is pending again."""
+    c = connect(db)
+    s = c.execute("select stress_id from stress_sessions where run_id=?", (run_id,)).fetchone()
+    if s:
+        c.execute("update stress_sessions set state='pending', error=null where run_id=?", (run_id,))
+        c.execute("update stress_tests set state='running', finished=null where id=?", (s["stress_id"],))
     c.commit(); c.close()
 
 
@@ -930,6 +1041,155 @@ def set_run_meta(run_id, key, value, db=None):
     c.execute("update runs set meta_json=? where id=?", (json.dumps(meta), run_id))
     c.commit(); c.close()
     return meta
+
+
+# ---------------------------------------------------------------- recording
+# SPEC-PAY-0089: the hosted copy's recorded runs. A run is processing from its
+# recording until measured or failed; its id is the recording's answer.
+
+def recorded_run(content_sha, db=None):
+    """The run recorded from the file with this SHA-256, or None."""
+    c = connect(db)
+    r = c.execute("select id, state, excluded_at from runs where content_sha=?", (content_sha,)).fetchone()
+    c.close()
+    return dict(r) if r else None
+
+
+def queue_run(*, content_sha, facts, person, db=None):
+    """Store a recorded run, processing. Returns (run id, True), or (the run already
+    recorded from this file, False)."""
+    c = connect(db)
+    now = _now()
+    meta = {k: facts[k] for k in ("capture", "size") if facts.get(k)}
+    try:
+        cur = c.execute("""insert into runs (ts, label, git_sha, app_version, device, path_kind, app_pkg,
+                meta_json, state, content_sha, recorded_by_name, recorded_by_email, recorded_at)
+                values (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (facts.get("captured_at") or now, facts.get("label"), facts.get("git_sha"), facts.get("build"),
+             facts.get("device"), facts.get("path_kind"), facts["app_pkg"],
+             json.dumps(meta) if meta else None, "processing", content_sha,
+             person.get("name"), person.get("email"), now))
+        c.commit()
+        return cur.lastrowid, True
+    except Exception:
+        # The unique index: the same file arrived twice at once.
+        c.rollback()
+        r = c.execute("select id from runs where content_sha=?", (content_sha,)).fetchone()
+        if r is None:
+            raise
+        return r["id"], False
+    finally:
+        c.close()
+
+
+def queue_audit(*, content_sha, facts, person, iterations, db=None):
+    """Store a recorded Flashlight audit, processing. Returns (audit id, True), or (the
+    audit already recorded from these results, False)."""
+    c = connect(db)
+    now = _now()
+    meta = {k: facts[k] for k in ("capture", "failure") if facts.get(k)}
+    try:
+        cur = c.execute("""insert into flashlight_audits (ts, app_pkg, device, label, iterations,
+                duration_ms, state, meta_json, content_sha, recorded_by_name, recorded_by_email, recorded_at)
+                values (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (facts.get("captured_at") or now, facts["app_pkg"], facts.get("device"), facts.get("label"),
+             int(iterations), int(facts.get("duration_ms") or 0), "processing",
+             json.dumps(meta) if meta else None, content_sha,
+             person.get("name"), person.get("email"), now))
+        c.commit()
+        return cur.lastrowid, True
+    except Exception:
+        c.rollback()
+        r = c.execute("select id from flashlight_audits where content_sha=?", (content_sha,)).fetchone()
+        if r is None:
+            raise
+        return r["id"], False
+    finally:
+        c.close()
+
+
+def waiting(db=None):
+    """("run" | "audit", id) of every recording waiting to be measured, in the order
+    they were recorded."""
+    c = connect(db)
+    rows = [("run", r["id"], r["recorded_at"] or "") for r in
+            c.execute("select id, recorded_at from runs where state='processing'")]
+    rows += [("audit", r["id"], r["recorded_at"] or "") for r in
+             c.execute("select id, recorded_at from flashlight_audits where state='processing'")]
+    c.close()
+    return [(kind, i) for kind, i, _ in sorted(rows, key=lambda r: (r[2], r[0] == "audit", r[1]))]
+
+
+def processing_runs(db=None):
+    """Ids of the runs waiting to be measured, oldest first."""
+    return [i for kind, i in waiting(db) if kind == "run"]
+
+
+def set_audit_state(audit_id, state, error=None, db=None):
+    c = connect(db)
+    c.execute("update flashlight_audits set state=?, error=? where id=?", (state, error, audit_id))
+    c.commit(); c.close()
+
+
+def set_measurement_version(table, row_id, version, db=None):
+    assert table in ("runs", "flashlight_audits")
+    c = connect(db)
+    c.execute(f"update {table} set measurement_version=? where id=?", (version, row_id))
+    c.commit(); c.close()
+
+
+def set_run_state(run_id, state, failure=None, db=None):
+    c = connect(db)
+    c.execute("update runs set state=?, failure=? where id=?", (state, failure, run_id))
+    c.commit(); c.close()
+
+
+def write_measurement(run_id, metrics, *, version, db=None):
+    """Store a recorded run's measurement, as store.record would have for the same
+    metrics, with the measurement version that produced it. Its state is the
+    caller's to set, once the verdict is stored too."""
+    c = connect(db)
+    _write_measures(c, run_id, metrics)
+    c.execute("""update runs set path_kind=?, app_pkg=coalesce(?, app_pkg), derived=?,
+                 failure=null, measurement_version=? where id=?""",
+              (metrics["path_kind"], metrics.get("app_pkg"), int(bool(metrics.get("derived"))),
+               version, run_id))
+    c.commit(); c.close()
+
+
+def refuse_run(run_id, reason, db=None):
+    """Remove a recorded run that was refused, keeping only the reason."""
+    c = connect(db)
+    for table in ("step_metrics", "analyses"):
+        c.execute(f"delete from {table} where run_id=?", (run_id,))
+    c.execute("delete from runs where id=?", (run_id,))
+    c.execute("insert into recording_refusals (run_id, reason, refused_at) values (?,?,?)",
+              (run_id, reason, _now()))
+    c.commit(); c.close()
+
+
+# An audit's own states, as a recording's: done is measured, error is failed.
+_AUDIT_STATE = {"processing": "processing", "done": "measured", "error": "failed"}
+
+
+def recording_state(run_id, kind="run", db=None):
+    """{id, kind, state, failure, excluded} of a recording, or None for an unknown id."""
+    if kind == "audit":
+        a = audit_get(run_id, db=db)
+        if a is None:
+            return None
+        return {"id": a["id"], "kind": "audit", "state": _AUDIT_STATE.get(a["state"], a["state"]),
+                "failure": a["error"] if a["state"] == "error" else None,
+                "excluded": bool(a.get("excluded_at"))}
+    c = connect(db)
+    r = c.execute("select id, state, failure, excluded_at from runs where id=?", (run_id,)).fetchone()
+    if r is None:
+        f = c.execute("select reason from recording_refusals where run_id=?", (run_id,)).fetchone()
+        c.close()
+        return {"id": run_id, "kind": "run", "state": "refused", "failure": f["reason"], "excluded": False} if f else None
+    c.close()
+    return {"id": r["id"], "kind": "run", "state": r["state"], "failure": r["failure"],
+            "excluded": bool(r["excluded_at"])}
 
 
 # ---------------------------------------------------------------- app sizes

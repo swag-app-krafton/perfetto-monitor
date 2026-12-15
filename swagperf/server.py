@@ -926,24 +926,71 @@ class HostedH(H):
     def do_GET(self):
         if self._gate():
             return
+        u = urlparse(self.path)
+        if u.path == "/api/record":
+            return self._recording(parse_qs(u.query))
         super().do_GET()
 
     def do_POST(self):
         if self._gate():
             return
+        if urlparse(self.path).path == "/api/record":
+            return self._record()
         super().do_POST()
+
+    # --- recording (SPEC-PAY-0089 behaviours 9-16)
+
+    def _record(self):
+        """A Perfetto trace and its facts: answered at once, measured by the queue."""
+        from . import ingest
+        app = self.app
+        try:
+            facts = ingest.facts_from(self.headers.get(ingest.FACTS_HEADER))
+            length = int(self.headers.get("Content-Length") or 0)
+            sha = ingest.receive(self.rfile, length, app.config.spool)
+        except ValueError as e:  # ingest.Refused, or a Content-Length that is not a number
+            self.close_connection = True  # the body may be unread
+            return self._error(400, str(e))
+        try:
+            code, answer = ingest.record(facts=facts, sha=sha, person=self.person, spool=app.config.spool)
+        except ingest.Refused as e:  # an audit that did not finish
+            return self._error(400, str(e))
+        app.queue.wake()
+        return self._json(answer, code)
+
+    def _recording(self, q):
+        """A recording's state, polled by the laptop: processing, measured, failed or refused."""
+        try:
+            rid = int(q.get("id", [""])[0])
+        except ValueError:
+            return self._error(400, "id is required")
+        kind = q.get("kind", ["run"])[0]
+        if kind not in ("run", "audit"):
+            return self._error(400, "kind must be run or audit")
+        state = store.recording_state(rid, kind)
+        return self._json(state) if state else self._error(404, "not_found")
 
 
 class HostedApp:
     """The hosted copy's state: its settings and its request handler."""
 
     def __init__(self, config, *, start_worker=True):
+        from . import blobs, measurement
+        from .measure_queue import MeasureQueue
+        if not config.spool:
+            config.spool = os.path.join(tempfile.gettempdir(), "swagperf-spool")
         self.config = config
         self.verifier = auth.Verifier(config.oidc_issuer, config.client_ids)
+        self.files = blobs.open_files(config.files)
+        self.version = measurement.version()
+        self.queue = MeasureQueue(files=self.files, spool=config.spool, version=self.version,
+                                  workers=config.measure_workers)
         self.handler = type("HostedHandler", (HostedH,), {"app": self})
+        if start_worker:
+            self.queue.start()
 
     def stop(self):
-        pass
+        self.queue.stop()
 
 
 def hosted_app(config, *, start_worker=True):
