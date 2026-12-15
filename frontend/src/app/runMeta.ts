@@ -36,8 +36,47 @@ export function appSummary(m: RunDetails, fallbackName: string | null): string {
 }
 
 
+/** Who recorded a run to the hosted copy, or null for a laptop run. */
+export function recorder(run: Run): string | null {
+  const { recorded_by_name: name, recorded_by_email: email } = run
+  if (name && email) return `${name} <${email}>`
+  return name ?? email ?? null
+}
+
+/** A hosted run's state, in words, or null for a laptop run. */
+export function recordingState(run: Run): { word: string; tone: 'pass' | 'fail' | 'neutral'; detail: string | null } | null {
+  if (!run.recorded_at || !run.state) return null
+  if (run.state === 'processing') return { word: 'Processing', tone: 'neutral', detail: 'Being measured. Its numbers appear when measuring ends.' }
+  if (run.state === 'failed') return { word: 'Failed', tone: 'fail', detail: run.failure ?? null }
+  return { word: 'Measured', tone: 'pass', detail: null }
+}
+
+/** Why a run can't be pinned as the benchmark, or null when it can. */
+export function pinBlock(run: Run): string | null {
+  if (run.excluded_at) return "An excluded run can't be a benchmark: restore it first."
+  if (run.simulator) return "A simulator run can't be a benchmark: its numbers are the Mac's CPU, not a device's."
+  return null
+}
+
 const yesNo = (v: boolean | undefined) => (v == null ? null : v ? 'Yes' : 'No')
 const withUnit = (v: number | undefined, unit: string, dp = 0) => (v == null ? null : `${fmt(v, dp)} ${unit}`)
+
+/** The hosted copy's record of the run: who recorded it, when, and how its measuring went. */
+function recording(run: Run): { title: string; items: Description[] }[] {
+  const st = recordingState(run)
+  if (!st) return []
+  return [
+    {
+      title: 'Recording',
+      items: [
+        { term: 'Recorded by', value: recorder(run) },
+        { term: 'Recorded at', value: run.recorded_at && `${shortDate(run.recorded_at, true)} (${run.recorded_at})` },
+        { term: 'State', value: st.word === 'Failed' && st.detail ? `Failed: ${st.detail}` : st.word },
+        { term: 'Measurement version', value: run.measurement_version, mono: true },
+      ],
+    },
+  ]
+}
 
 /** Every recorded fact about a run, grouped: the run, the app build, the
  *  device, its state when measured, and the trace. */
@@ -80,6 +119,7 @@ export function sections(run: Run, m: RunDetails): { title: string; note?: strin
         { term: 'Steps from', value: run.derived ? (ios ? "iOS's own launch phases (derived)" : "Android's own slices (derived)") : 'the app\'s step: markers' },
       ],
     },
+    ...recording(run),
     {
       title: 'App',
       items: [

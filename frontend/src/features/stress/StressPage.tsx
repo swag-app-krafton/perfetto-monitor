@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { isHosted } from '@/api/client'
 import { keys, startStress, useDevice, useJob, useRecentJobs, useStress, useStressList } from '@/api/hooks'
 import type { StressTest } from '@/api/types'
 import { Banner, Button, Card, DotBoxPlot, EmptyState, Progress, Row, Segmented, Spinner, Stack, StatusPill, Switch, TableCard, Text, numCell, selectedRow } from '@/design'
@@ -60,50 +61,55 @@ export function StressPage() {
 
   return (
     <Stack as="section" gap={20}>
-      <Card>
-        <Stack gap={16}>
-          <Stack gap={10}>
-            <Row gap={16} wrap>
-              <Text variant="label">COLD STARTS</Text>
-              <Segmented label="Cold starts" value={n} onChange={setN} options={[5, 10, 20].map((v) => ({ value: v, label: String(v) }))} />
-              <Text variant="body" className={s.intro}>
-                {appName} is force-stopped and cold-launched {n} times back to back. The spread across sessions decides whether a change is real or noise.
-              </Text>
-              <Button variant="primary" disabled={running || !dev.data?.connected} onClick={run}>
-                Run {n} cold starts
-              </Button>
-            </Row>
-            <Stack gap={4}>
-              <Switch checked={aiSummary} onChange={setAiSummary} label="Write an AI summary of each session" />
-              <Text variant="caption">
-                One summary per session, written with your Claude session after the last cold start, so the model never runs between them. Verdicts stay the rules'.
-              </Text>
+      {/* The hosted copy shows recorded stress runs and starts none. */}
+      {!isHosted() && (
+        <Card>
+          <Stack gap={16}>
+            <Stack gap={10}>
+              <Row gap={16} wrap>
+                <Text variant="label">COLD STARTS</Text>
+                <Segmented label="Cold starts" value={n} onChange={setN} options={[5, 10, 20].map((v) => ({ value: v, label: String(v) }))} />
+                <Text variant="body" className={s.intro}>
+                  {appName} is force-stopped and cold-launched {n} times back to back. The spread across sessions decides whether a change is real or noise.
+                </Text>
+                <Button variant="primary" disabled={running || !dev.data?.connected} onClick={run}>
+                  Run {n} cold starts
+                </Button>
+              </Row>
+              <Stack gap={4}>
+                <Switch checked={aiSummary} onChange={setAiSummary} label="Write an AI summary of each session" />
+                <Text variant="caption">
+                  One summary per session, written with your Claude session after the last cold start, so the model never runs between them. Verdicts stay the rules'.
+                </Text>
+              </Stack>
+              {!dev.data?.connected && (
+                <Text variant="meta">{platform === 'ios' ? 'Boot an iOS Simulator to run a stress test.' : 'Connect a device to run a stress test.'}</Text>
+              )}
             </Stack>
-            {!dev.data?.connected && (
-              <Text variant="meta">{platform === 'ios' ? 'Boot an iOS Simulator to run a stress test.' : 'Connect a device to run a stress test.'}</Text>
+            {running && job?.progress && (
+              <Stack gap={8}>
+                <Row gap={10}>
+                  <Spinner />
+                  <Text variant="body" tone="primary">
+                    Session {job.progress.current} of {job.progress.total}
+                  </Text>
+                </Row>
+                <Progress pct={(Math.max(0, job.progress.current - 1) / job.progress.total) * 100} />
+              </Stack>
+            )}
+            {err && (
+              <Banner tone="fail" title="Could not start">
+                {err}
+              </Banner>
             )}
           </Stack>
-          {running && job?.progress && (
-            <Stack gap={8}>
-              <Row gap={10}>
-                <Spinner />
-                <Text variant="body" tone="primary">
-                  Session {job.progress.current} of {job.progress.total}
-                </Text>
-              </Row>
-              <Progress pct={(Math.max(0, job.progress.current - 1) / job.progress.total) * 100} />
-            </Stack>
-          )}
-          {err && (
-            <Banner tone="fail" title="Could not start">
-              {err}
-            </Banner>
-          )}
-        </Stack>
-      </Card>
+        </Card>
+      )}
 
       {!cur ? (
-        <EmptyState title="No stress tests yet">Run a stress test to see startup-time spread for {appName}.</EmptyState>
+        <EmptyState title="No stress tests yet">
+          {isHosted() ? `No stress test of ${appName} has been recorded yet.` : `Run a stress test to see startup-time spread for ${appName}.`}
+        </EmptyState>
       ) : (
         <Distribution cur={cur} base={base ?? null} budget={budget} />
       )}

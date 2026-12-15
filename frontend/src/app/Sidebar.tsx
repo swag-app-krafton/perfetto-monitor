@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router'
+import { basePath } from '@/api/client'
 import { IconButton, Row, Spacer, Stack, Text } from '@/design'
 import { useProfiler } from './profiler'
 import { GROUPS, screensFor } from './routes'
@@ -65,7 +66,7 @@ export function Sidebar({
           <Text as="div" variant="caption">
             {FOOT[screens[0]?.profiler ?? 'perfetto']}
             <br />
-            <a href="/tokens.html" className={s.footLink}>
+            <a href={`${basePath()}/tokens.html`} className={s.footLink}>
               LLM token usage ↗
             </a>
           </Text>

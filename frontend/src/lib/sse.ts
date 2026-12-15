@@ -1,4 +1,4 @@
-import { WRITE_HEADERS } from '@/api/client'
+import { apiUrl, WRITE_HEADERS } from '@/api/client'
 
 /** Server-sent events over a POST (EventSource only does GET). Yields each
  *  `{event, data}` as it arrives; `data` is the parsed JSON. Aborting the
@@ -37,7 +37,7 @@ export function parseSseChunk(buffer: string): { events: SseEvent[]; rest: strin
 }
 
 export async function* postSse(url: string, body: unknown, signal?: AbortSignal): AsyncGenerator<SseEvent> {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     method: 'POST',
     headers: { ...WRITE_HEADERS, Accept: 'text/event-stream' },
     body: JSON.stringify(body),

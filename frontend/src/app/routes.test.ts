@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lanePath, toLane } from './profiler'
-import { homeOf, MOVED_PATHS, SCREENS, screenByPath, screensFor } from './routes'
+import { isHosted } from '@/api/client'
+import { homeOf, MOVED_PATHS, SCREENS, screenByPath, screensFor, screensOf } from './routes'
 
 describe('lanes', () => {
   it('gives the iOS lane the trace screens under /ios, without manual sessions or app size', () => {
@@ -40,5 +41,28 @@ describe('hangs moved to Frame pacing', () => {
     expect(screenByPath('/frames').hint).toMatch(/hangs/i)
     expect(screenByPath('/ios/frames').hint).toMatch(/hangs/i)
     expect(screenByPath('/crashes').hint).toMatch(/hangs are on Frame pacing/i)
+  })
+})
+
+describe('the hosted copy (SPEC-PAY-0089/AC-5)', () => {
+  it('is told by its build', () => {
+    expect(isHosted({ VITE_SWAGPERF_MODE: 'hosted' })).toBe(true)
+    expect(isHosted({})).toBe(false)
+  })
+
+  it('shows and routes no screen that starts a capture, stress run, manual session or audit', () => {
+    const ids = screensOf(true).map((x) => x.id)
+    for (const id of ['capture', 'manual', 'audit-run', 'ios-capture']) expect(ids).not.toContain(id)
+    expect(screensOf(true).some((x) => x.group === 'RUN')).toBe(false)
+  })
+
+  it('still shows recorded stress runs and audits, among the data', () => {
+    const hosted = screensOf(true)
+    expect(hosted.find((x) => x.id === 'stress')?.group).toBe('DATA')
+    expect(hosted.map((x) => x.id)).toEqual(expect.arrayContaining(['history', 'audits', 'ios-stress']))
+  })
+
+  it('leaves the laptop as it is', () => {
+    expect(screensOf(false)).toEqual(SCREENS)
   })
 })

@@ -1,6 +1,7 @@
 /** The navigation model. The sidebar, page header and routes are all derived
  *  from this one table, so adding a screen is one entry here plus a component. */
 
+import { isHosted } from '@/api/client'
 import type { Profiler } from './store'
 
 export type NavGroup = 'ANALYSE' | 'RUN' | 'DATA'
@@ -63,7 +64,19 @@ const IOS_SCREENS: ScreenDef[] = TRACE_SCREENS.filter((x) => x.id !== 'manual' &
   hint: IOS_HINTS[x.id] ?? x.hint,
 }))
 
-export const SCREENS: ScreenDef[] = [...TRACE_SCREENS, ...IOS_SCREENS, ...FLASHLIGHT_SCREENS]
+const ALL_SCREENS: ScreenDef[] = [...TRACE_SCREENS, ...IOS_SCREENS, ...FLASHLIGHT_SCREENS]
+
+// The screens whose only purpose is to start a capture on this machine's devices.
+const STARTS_A_CAPTURE = new Set(['capture', 'manual', 'audit-run', 'ios-capture'])
+
+/** The screens of the laptop, or of the hosted copy, which captures nothing: no
+ *  screen that starts one, and Stress (its recorded stress runs) among the data. */
+export const screensOf = (hosted: boolean): ScreenDef[] =>
+  hosted
+    ? ALL_SCREENS.filter((x) => !STARTS_A_CAPTURE.has(x.id)).map((x) => (x.group === 'RUN' ? { ...x, group: 'DATA' as const } : x))
+    : ALL_SCREENS
+
+export const SCREENS: ScreenDef[] = screensOf(isHosted())
 
 /** Old addresses of moved screens. Copilot answers, analyst findings and
  *  issue files keep linking to them. */

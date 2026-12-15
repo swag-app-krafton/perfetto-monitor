@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Run, RunDetails } from '@/api/types'
-import { appSummary, asText, deviceSummary, runKind, sections } from './runMeta'
+import { appSummary, asText, deviceSummary, recorder, recordingState, runKind, sections } from './runMeta'
 
 const empty: RunDetails = { device: {}, app: {}, state: {}, trace: {}, sources: [] }
 const run = { id: 81, ts: '2026-09-23T07:24:00+00:00', label: 'manual-session', path_kind: 'cold', derived: 1, device: 'V2514', app_pkg: 'com.swag.pay', analysis: null } as unknown as Run
@@ -65,3 +65,48 @@ describe('iOS runs', () => {
   })
 })
 
+
+describe('a recorded run on the hosted copy', () => {
+  // SPEC-PAY-0089/AC-10, AC-12, AC-14
+  const hosted = {
+    ...run,
+    state: 'measured',
+    recorded_by_name: 'Asha Rao',
+    recorded_by_email: 'asha@example.com',
+    recorded_at: '2026-12-15T09:30:00+00:00',
+    measurement_version: '3f9a2c1b7d4e',
+  } as unknown as Run
+
+  it('names who recorded it and when', () => {
+    expect(recorder(hosted)).toBe('Asha Rao <asha@example.com>')
+    expect(recorder({ ...hosted, recorded_by_name: null } as unknown as Run)).toBe('asha@example.com')
+    expect(recorder(run)).toBeNull()
+  })
+
+  it('says a run is still being measured, or why it failed', () => {
+    expect(recordingState({ ...hosted, state: 'processing' } as unknown as Run)).toEqual({ word: 'Processing', tone: 'neutral', detail: 'Being measured. Its numbers appear when measuring ends.' })
+    expect(recordingState({ ...hosted, state: 'failed', failure: 'The trace was lost before it was measured: record it again.' } as unknown as Run)).toEqual({
+      word: 'Failed',
+      tone: 'fail',
+      detail: 'The trace was lost before it was measured: record it again.',
+    })
+    expect(recordingState(hosted)).toEqual({ word: 'Measured', tone: 'pass', detail: null })
+    expect(recordingState(run)).toBeNull()
+  })
+
+  it('lists the recording, with the measurement version, after the run', () => {
+    const secs = sections(hosted, empty)
+    expect(secs.map((s) => s.title)).toEqual(['Run', 'Recording', 'App', 'Device', 'Device state', 'Trace'])
+    const rec = secs.find((s) => s.title === 'Recording')!
+    const value = (term: string) => rec.items.find((i) => i.term === term)?.value
+    expect(value('Recorded by')).toBe('Asha Rao <asha@example.com>')
+    expect(value('State')).toBe('Measured')
+    expect(value('Measurement version')).toBe('3f9a2c1b7d4e')
+    const failed = sections({ ...hosted, state: 'failed', failure: 'No steps' } as unknown as Run, empty).find((s) => s.title === 'Recording')!
+    expect(failed.items.find((i) => i.term === 'State')!.value).toBe('Failed: No steps')
+  })
+
+  it('leaves the recording out for a laptop run', () => {
+    expect(sections(run, empty).map((s) => s.title)).not.toContain('Recording')
+  })
+})

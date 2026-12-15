@@ -1,14 +1,16 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useBenchmarkMutations } from '@/api/hooks'
+import { useBenchmarkMutations, useHistoryWithExcluded } from '@/api/hooks'
+import { isHosted } from '@/api/client'
 import type { Run } from '@/api/types'
-import { Badge, Button, Card, EmptyState, Grid, Row, SearchInput, Segmented, SectionTitle, SortTh, Stack, StatusPill, TableCard, TableEmptyRow, Text, numCell, selectedRow, useSort } from '@/design'
+import { Badge, Button, Card, EmptyState, Grid, Row, SearchInput, Segmented, SectionTitle, SortTh, Stack, StatusPill, Switch, TableCard, TableEmptyRow, Text, numCell, selectedRow, useSort } from '@/design'
 import { fmt, shortDate } from '@/domain/format'
 import { runVerdict, valueOf } from '@/domain/metrics'
 import { useScope, useSelectRun } from '@/domain/scope'
 import { useLaneNavigate } from '@/app/profiler'
 import { useUi } from '@/app/store'
+import { pinBlock, recorder, recordingState } from '@/app/runMeta'
 
-type Key = 'id' | 'ts' | 'build' | 'device' | 'verdict' | 'ttid' | 'slow' | 'janky' | 'peak'
+type Key = 'id' | 'by' | 'ts' | 'build' | 'device' | 'verdict' | 'ttid' | 'slow' | 'janky' | 'peak'
 const COLS: { key: Key; label: string; num?: boolean }[] = [
   { key: 'id', label: 'Run' },
   { key: 'ts', label: 'Date' },
@@ -20,6 +22,8 @@ const COLS: { key: Key; label: string; num?: boolean }[] = [
   { key: 'janky', label: 'Janky %', num: true },
   { key: 'peak', label: 'Peak RAM', num: true },
 ]
+// On the hosted copy, who recorded each run.
+const RECORDED_BY: { key: Key; label: string; num?: boolean } = { key: 'by', label: 'Recorded by' }
 const build = (r: Run) => r.app_version ?? r.git_sha?.slice(0, 7) ?? r.label ?? ''
 const VERDICT_RANK = { fail: 3, warn: 2, pass: 1, neutral: 0 }
 
@@ -32,18 +36,30 @@ export function HistoryPage() {
   const [q, setQ] = useState('')
   const [verdict, setVerdict] = useState<'all' | 'pass' | 'warn' | 'fail'>('all')
 
-  const runs = useMemo(() => scope?.runs ?? [], [scope])
+  const hosted = isHosted()
+  const cols = hosted ? [...COLS.slice(0, 1), RECORDED_BY, ...COLS.slice(1)] : COLS
+  // Excluded runs are left out of the list unless asked for (SPEC-PAY-0089/AC-13).
+  const [showExcluded, setShowExcluded] = useState(false)
+  const withExcluded = useHistoryWithExcluded(hosted && showExcluded)
+  const runs = useMemo(() => {
+    const all = scope?.runs ?? []
+    if (!showExcluded || !withExcluded.data) return all
+    const app = scope?.run?.app_pkg
+    const extra = withExcluded.data.runs.filter((r) => r.excluded_at && (!app || r.app_pkg === app))
+    return [...all, ...extra]
+  }, [scope, showExcluded, withExcluded.data])
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return runs.filter((r) => {
       if (verdict !== 'all' && r.analysis?.verdict !== verdict) return false
       if (!needle) return true
-      return [`#${r.id}`, String(r.id), build(r), r.device ?? '', shortDate(r.ts, true), r.label ?? ''].some((x) => x.toLowerCase().includes(needle))
+      return [`#${r.id}`, String(r.id), build(r), r.device ?? '', recorder(r) ?? '', shortDate(r.ts, true), r.label ?? ''].some((x) => x.toLowerCase().includes(needle))
     })
   }, [runs, q, verdict])
   const get = useCallback((r: Run, k: Key): number | string | null => {
     switch (k) {
       case 'id': return r.id
+      case 'by': return recorder(r)
       case 'ts': return r.ts
       case 'build': return build(r)
       case 'device': return r.device
@@ -87,6 +103,7 @@ export function HistoryPage() {
             { value: 'fail', label: 'Fail' },
           ]}
         />
+        {hosted && <Switch label="Show excluded runs" checked={showExcluded} onChange={setShowExcluded} />}
         <Text variant="small" tone="muted">
           {filtered.length} of {runs.length} runs
         </Text>
@@ -95,16 +112,17 @@ export function HistoryPage() {
       <TableCard minWidth={1120}>
         <thead>
           <tr>
-            {COLS.map((c) => (
+            {cols.map((c) => (
               <SortTh key={c.key} label={c.label} sortKey={c.key} sort={sort} onSort={toggle} align={c.num ? 'right' : 'left'} />
             ))}
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {sorted.length === 0 && <TableEmptyRow colSpan={COLS.length + 1}>No runs match these filters.</TableEmptyRow>}
+          {sorted.length === 0 && <TableEmptyRow colSpan={cols.length + 1}>No runs match these filters.</TableEmptyRow>}
           {sorted.map((r) => {
             const { tone, word } = runVerdict(r)
+            const rec = recordingState(r)
             const ttid = valueOf(r, 'ttff_ms')
             const over = ttid != null && r.ttid_budget_ms != null && ttid > r.ttid_budget_ms
             return (
@@ -115,8 +133,21 @@ export function HistoryPage() {
                       #{r.id}
                     </Text>
                     {pinnedIds.has(r.id) && <Badge tone="c4">B</Badge>}
+                    {r.excluded_at && (
+                      <Badge title={`Excluded by ${r.excluded_by ?? 'someone'}: ${r.excluded_reason ?? ''}`}>Excluded</Badge>
+                    )}
+                    {rec && rec.word !== 'Measured' && (
+                      <Badge tone={rec.tone === 'fail' ? 'accent' : 'neutral'} title={rec.detail ?? undefined}>
+                        {rec.word}
+                      </Badge>
+                    )}
                   </Row>
                 </td>
+                {hosted && (
+                  <td>
+                    <Text variant="body">{r.recorded_by_name ?? recorder(r) ?? '–'}</Text>
+                  </td>
+                )}
                 <td>
                   <Text variant="body" nowrap>
                     {shortDate(r.ts, true)}
@@ -151,9 +182,9 @@ export function HistoryPage() {
                     )}
                     <Button
                       variant="mini"
-                      disabled={pinnedIds.has(r.id) || pin.isPending || r.simulator}
+                      disabled={pinnedIds.has(r.id) || pin.isPending || pinBlock(r) != null}
                       onClick={() => doPin(r)}
-                      title={r.simulator ? "A simulator run can't be a benchmark: its numbers are the Mac's CPU, not a device's." : undefined}
+                      title={pinBlock(r) ?? undefined}
                     >
                       {pinnedIds.has(r.id) ? 'Pinned' : 'Pin as benchmark'}
                     </Button>
