@@ -21,7 +21,7 @@ It is not a general trace viewer. Use the Perfetto UI for that.
 ```bash
 # 1. install (once)
 cd ~/Documents/perfetto-monitor
-python3 -m venv .venv && ./.venv/bin/pip install perfetto anthropic
+python3 -m venv .venv && ./.venv/bin/pip install perfetto anthropic keyring
 ln -sf "$PWD/perfetto_init" ~/.local/bin/perfetto_init   # optional: puts the launcher on PATH
 
 # 2. start the dashboard
@@ -535,7 +535,7 @@ time, and runs recorded during a review get one more pass. Logs are in
 
 ```bash
 cd ~/Documents/perfetto-monitor
-python3 -m venv .venv && ./.venv/bin/pip install perfetto anthropic
+python3 -m venv .venv && ./.venv/bin/pip install perfetto anthropic keyring
 ln -sf "$PWD/perfetto_init" ~/.local/bin/perfetto_init   # optional, puts it on PATH
 ln -sf "$PWD/perfetto" ~/.local/bin/perfetto             # optional, shorter alias
 ```
@@ -638,6 +638,77 @@ Use `--fail-on warn` to gate harder, `--fail-on never` to report only.
 
 `SWAGPERF_DB=/path/to/other.db` points any command, including the dashboard, at a
 different history, which is useful for experiments that should not touch the real one.
+
+## The hosted copy
+
+A shared copy of the dashboard runs on the internal network at `/swagperf`, behind
+the VPN and the portal's sign-in. It holds the runs testers record from their
+laptops. It never captures from a device and never calls a model, so it has no
+screens that start a capture or an audit, and no AI summaries.
+
+**Only runs from testers' devices and test accounts are recorded.** A run from a
+personal phone or a real customer's account stays on the laptop.
+
+### Recording from the laptop
+
+Set the hosted copy's address once, then sign in with `swagperf login`; the sign-in is
+kept in the keychain, and `swagperf logout` removes it.
+
+```bash
+./.venv/bin/python -m swagperf.cli config set shared-url https://<internal host>/swagperf
+./.venv/bin/python -m swagperf.cli login      # opens the browser
+./.venv/bin/python -m swagperf.cli record 41  # a run; also stress:N and audit:N
+```
+
+After `capture`, `manual stop`, `stress run` and `audit run`, the command asks
+whether to record the run (Enter is no). `--record` records without asking and
+`--no-record` never does. On the laptop's dashboard, **Run details** has
+**Record to the hosted copy**; once it has been recorded it shows **Recorded as #N**.
+Nothing is sent without a sign-in.
+
+The hosted copy measures each recording with the same code the laptop uses. A run
+shows **Processing** until it is measured, then **Measured**, or **Failed** with the
+reason. A trace that never observed the app is refused, as on the laptop. A run can be
+**excluded** (a reason is required) to leave it out of baselines and trends, and
+**restored**; the pinned benchmark cannot be excluded.
+
+### Its settings
+
+The image (`Dockerfile`) starts `swagperf dashboard` with `SWAGPERF_MODE=hosted`.
+It is configured from the environment:
+
+| Setting | What it is |
+|---|---|
+| `SWAGPERF_BASE_PATH` | The path it is served under: `/swagperf` |
+| `SWAGPERF_ALLOWED_HOSTS` | The host names it answers to |
+| `SWAGPERF_DB_HOST`, `SWAGPERF_DB_NAME`, `SWAGPERF_DB_USER`, `SWAGPERF_DB_PORT` | Its Postgres; or `SWAGPERF_DB_URL` whole |
+| `SWAGPERF_DB_IAM_REGION` | Sign in to Postgres with an IAM token instead of a password |
+| `SWAGPERF_FILES` | Where traces and audit results are kept: `s3://<bucket>/` or a folder |
+| `SWAGPERF_SPOOL` | Where recordings wait until they are measured (local disk) |
+| `SWAGPERF_MEASURE_WORKERS` | How many recordings are measured at once |
+| `OIDC_ISSUER`, `OIDC_AUTHORIZE_HOST`, `OIDC_WEB_CLIENT_ID`, `OIDC_CLI_CLIENT_ID`, `OIDC_REDIRECT_URI` | The sign-in |
+| `SESSION_KEY_SECRET` | The secret holding the session key (`SWAGPERF_SESSION_KEY` locally) |
+
+The release workflow (`.github/workflows/release.yml`) builds the image on every push
+to `main`, from the artifact repository only, tests it, pushes it and prints its
+digest. Deploying a digest is an infrastructure apply.
+
+### Testing the hosted copy
+
+The hosted tests need a Postgres 16. Without `SWAGPERF_TEST_PG_URL` they skip
+(with `CI=1` they fail instead):
+
+```bash
+SWAGPERF_TEST_PG_URL=postgresql://localhost:5432/swagperf_test ./.venv/bin/python -m unittest discover -s tests
+```
+
+The image's own test builds it and runs it with no network. It runs the image for
+linux/amd64; on an Apple laptop that trace processor cannot run under emulation, so
+use arm64 there:
+
+```bash
+SWAGPERF_TEST_IMAGE=1 SWAGPERF_TEST_IMAGE_PLATFORM=linux/arm64 ./.venv/bin/python -m unittest tests.test_image -v
+```
 
 ## Model backends
 
