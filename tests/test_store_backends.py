@@ -143,6 +143,25 @@ class StoreContract:
         self.assertTrue({"app_pkg", "platform", "simulator", "meta_json", "crash_count"} <= have)
         self.assertEqual((row["platform"], row["simulator"]), ("android", 0))
 
+    def test_runs_and_audits_carry_the_recording_columns(self):
+        """SPEC-PAY-0089/AC-15 both stores carry who recorded a run, its state and its exclusion."""
+        self.make_old_runs_table()
+        c = store.connect(self.db)
+        runs, audits = storedb.columns(c, "runs"), storedb.columns(c, "flashlight_audits")
+        old = c.execute("select state from runs").fetchone()
+        c.close()
+        self.assertTrue(set(store.RECORDING_COLUMNS) <= runs, set(store.RECORDING_COLUMNS) - runs)
+        self.assertTrue(set(store.RECORDING_COLUMNS) - {"failure"} <= audits)
+        # A run measured before this change is measured.
+        self.assertEqual(old["state"], "measured")
+
+    def test_a_laptop_run_is_measured_and_unrecorded(self):
+        """SPEC-PAY-0089/AC-15 a run stored on the laptop is measured, with no recorder."""
+        row = store.run_row(self.record(100.0), db=self.db)
+        self.assertEqual(row["state"], "measured")
+        self.assertIsNone(row["recorded_by_email"])
+        self.assertIsNone(row["excluded_at"])
+
 
 class TestSQLiteStore(StoreContract, unittest.TestCase):
 

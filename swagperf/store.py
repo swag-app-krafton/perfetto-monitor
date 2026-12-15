@@ -203,6 +203,28 @@ MIGRATIONS = [
     ("step_metrics", "track", "text"),
 ]
 
+# SPEC-PAY-0089: a run or Flashlight audit recorded to the hosted copy. `state`
+# is queued, measuring, measured or failed; a laptop run is measured when it
+# is stored. `content_sha` keys the recorded file in the files store and finds
+# a file recorded twice. `measurement_version` (measurement.py) says which
+# measuring code produced the numbers. An excluded run stays stored but leaves
+# baselines, trends and pins. Audits keep their own `state` and `error`.
+RECORDING_COLUMNS = {
+    "state": "text default 'measured'",
+    "failure": "text",
+    "content_sha": "text",
+    "recorded_by_name": "text",
+    "recorded_by_email": "text",
+    "recorded_at": "text",
+    "measurement_version": "text",
+    "excluded_by": "text",
+    "excluded_at": "text",
+    "excluded_reason": "text",
+}
+MIGRATIONS += [("runs", col, decl) for col, decl in RECORDING_COLUMNS.items()]
+MIGRATIONS += [("flashlight_audits", col, decl) for col, decl in RECORDING_COLUMNS.items()
+               if col not in ("state", "failure")]
+
 
 def _stability_cols(metrics):
     st = metrics.get("stability") or {}
