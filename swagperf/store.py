@@ -1198,6 +1198,21 @@ def recording_state(run_id, kind="run", db=None):
             "excluded": bool(r["excluded_at"])}
 
 
+def requeue_other_versions(version, db=None):
+    """Queue again every recorded run and Flashlight audit measured by another
+    measurement version (SPEC-PAY-0089 behaviour 18). A run stored on the laptop
+    has no kept file and is left as it is. Returns (runs, audits) queued."""
+    c = connect(db)
+    runs = c.execute("""update runs set state='processing', failure=null
+                        where state='measured' and content_sha is not null
+                        and (measurement_version is null or measurement_version != ?)""", (version,)).rowcount
+    audits = c.execute("""update flashlight_audits set state='processing', error=null
+                          where state='done' and content_sha is not null
+                          and (measurement_version is null or measurement_version != ?)""", (version,)).rowcount
+    c.commit(); c.close()
+    return runs, audits
+
+
 class PinnedRun(ValueError):
     """The run is the pinned benchmark of its scope."""
 

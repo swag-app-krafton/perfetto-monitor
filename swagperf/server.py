@@ -1012,6 +1012,12 @@ class HostedApp:
         self.queue = MeasureQueue(files=self.files, spool=config.spool, version=self.version,
                                   workers=config.measure_workers)
         self.handler = type("HostedHandler", (HostedH,), {"app": self})
+        # A release with other measuring code re-measures what is stored, through
+        # the queue, so old and new runs compare like for like.
+        runs, audits = store.requeue_other_versions(self.version)
+        if runs or audits:
+            print(f"  measurement version {self.version}: measuring {runs} run(s) and "
+                  f"{audits} Flashlight audit(s) again")
         if start_worker:
             self.queue.start()
 
