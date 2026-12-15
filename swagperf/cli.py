@@ -197,6 +197,25 @@ def _maps_resolve(n, sourcemaps):
     return 0
 
 
+def _hosted_command(n):
+    """`config`, `login` and `logout` (SPEC-PAY-0089)."""
+    from . import cli_auth
+    try:
+        if n.cmd == "config" and n.config_cmd == "set":
+            print(f"  shared-url  {cli_auth.set_shared_url(n.value)}")
+        elif n.cmd == "config":
+            print(f"  shared-url  {cli_auth.shared_url() or '(not set)'}")
+        elif n.cmd == "login":
+            who = cli_auth.login()
+            print(f"  signed in to {cli_auth.shared_url()} as {who['name']} <{who['email']}>")
+        else:
+            print("  signed out" if cli_auth.logout() else "  not signed in")
+    except (ValueError, cli_auth.SignInFailed) as e:
+        print(f"  \033[31mERROR\033[0m {e}")
+        return 2
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="swagperf", description="Swag Pay Perfetto monitor")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -295,6 +314,17 @@ def main(argv=None):
     d.add_argument("--no-open", action="store_true")
 
     sub.add_parser("list", help="list recorded runs")
+
+    # SPEC-PAY-0089: the hosted copy, which recorded runs go to.
+    cf = sub.add_parser("config", help="this laptop's swagperf settings")
+    cfs = cf.add_subparsers(dest="config_cmd", required=True)
+    cset = cfs.add_parser("set", help="set a setting")
+    cset.add_argument("name", choices=["shared-url"])
+    cset.add_argument("value")
+    cget = cfs.add_parser("get", help="show a setting")
+    cget.add_argument("name", choices=["shared-url"])
+    sub.add_parser("login", help="sign in to the hosted copy (tokens go to the keychain)")
+    sub.add_parser("logout", help="sign out of the hosted copy (removes the tokens from the keychain)")
 
     tr = sub.add_parser("triage", help="what runs since the last PM review raised, for the tracker")
     tr.add_argument("--after", type=int, help="review runs after this id (default: the tracker's marker)")
@@ -400,6 +430,8 @@ def main(argv=None):
 
     n = ap.parse_args(argv)
 
+    if n.cmd in ("config", "login", "logout"):
+        return _hosted_command(n)
     if n.cmd == "analyse":
         from . import catalogue
         if n.trace.rstrip("/").endswith(".trace"):

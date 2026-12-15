@@ -21,8 +21,9 @@ class HostedCopy:
         self.pool = StandInPool()
         self.files = tempfile.mkdtemp()
         self.spool = tempfile.mkdtemp()
+        overrides.setdefault("allowed_hosts", (HOST,))
         self.config = settings.Hosted(
-            allowed_hosts=(HOST,), store=self.schema.url, files=self.files, spool=self.spool,
+            store=self.schema.url, files=self.files, spool=self.spool,
             oidc_issuer=self.pool.issuer, oidc_authorize=self.pool.issuer,
             oidc_web_client_id="web-client", oidc_cli_client_id="cli-client",
             oidc_redirect_origin=f"https://{HOST}", session_key=b"k" * 32, **overrides)

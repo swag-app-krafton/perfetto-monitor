@@ -801,6 +801,11 @@ class HostedH(H):
         if rest == "/api/health":
             self._health()
             return True
+        if rest == "/api/signin-config" and self.command == "GET":
+            # Open: what `swagperf login` needs to start a sign-in. The command
+            # line's client is public (PKCE, no secret), so nothing here is secret.
+            return self._json({"authorize": cfg.authorize_base, "client_id": cfg.oidc_cli_client_id,
+                               "issuer": cfg.oidc_issuer}) or True
         if rest in ("/signin", "/signin/callback", "/signout") and self.command == "GET":
             getattr(self, "_" + rest.strip("/").replace("/", "_"))(parse_qs(u.query))
             return True
