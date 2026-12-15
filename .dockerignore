@@ -1,0 +1,13 @@
+# Only what the image needs goes into the build. Traces, history.db,
+# apps.local.json, sourcemaps/, graphify-out/, .venv/ and every node_modules/
+# stay out, with anything else not named here.
+*
+!swagperf/
+!web/tokens.html
+!frontend/
+!flashlight/
+!requirements-hosted.lock
+**/node_modules/
+**/__pycache__/
+frontend/dist/
+flashlight/fixtures/

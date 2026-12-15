@@ -19,58 +19,58 @@ so `vite.config.ts` does not change); the mode from `/api/mode`.
 - **Terms** (pay/GLOSSARY.md), in code and pages: hosted copy, Perfetto trace, app catalogue, Flashlight audit, Simulator run, path kind, baseline, pinned benchmark, excluded run, measurement version.
 
 ### T1 — Serve the pages and calls under the base path
-- **Files:** `frontend/src/api/client.ts`, `frontend/src/app/router.tsx`, `frontend/src/api/client.test.ts`
-- **Change:** every API call and the router use `BASE_URL`; a 401 sends the browser to `<base>signin?next=…`.
+- **Files:** `frontend/src/api/client.ts`, `frontend/src/app/router.tsx`, `frontend/src/api/client.test.ts`, `frontend/src/lib/sse.ts`, `frontend/src/app/Sidebar.tsx`
+- **Change:** every API call and the router use `BASE_URL`; a 401 sends the browser to `<base>signin?next=…`. Departure: The hosted pages are built with `vite build --base=/swagperf/` and `VITE_SWAGPERF_MODE=hosted` in the image, so `vite.config.ts` is unchanged; when an error answer carries a `message`, the page shows it.
 - **Blocked by:** none
 - **Covers:** AC-1, AC-3
 - **Verify:** `cd frontend && npx vitest run src/api/client.test.ts`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 0375c69
 
 ### T2 — Hide every capture control in the hosted copy
-- **Files:** `frontend/src/api/hooks.ts`, `frontend/src/app/routes.ts`, `frontend/src/app/Sidebar.tsx`, `frontend/src/app/TopBar.tsx`, `frontend/src/app/routes.test.ts`
-- **Change:** in hosted mode the RUN screens (Capture, Stress, Manual, Run audit) and device pickers are not shown or routed.
+- **Files:** `frontend/src/api/hooks.ts`, `frontend/src/app/routes.ts`, `frontend/src/app/routes.test.ts`, `frontend/src/features/stress/StressPage.tsx`
+- **Change:** in hosted mode the RUN screens (Capture, Stress, Manual, Run audit) and device pickers are not shown or routed. Departure: Device polling is off in hosted mode and the Stress page hides its start card; the sidebar reads its screens from `routes.ts`, so `Sidebar.tsx` and `TopBar.tsx` needed no change for this.
 - **Blocked by:** swagperf/T4
 - **Covers:** AC-5
 - **Verify:** `cd frontend && npx vitest run src/app/routes.test.ts`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 0375c69
 
 ### T3 — Show who recorded a run, its state and its measurement version
 - **Files:** `frontend/src/api/types.ts`, `frontend/src/app/RunDetails.tsx`, `frontend/src/features/history/`, `frontend/src/app/runMeta.ts`, `frontend/src/app/runMeta.test.ts`
-- **Change:** runs list and Run details show recorder, when, processing / measured / failed with reason, and the measurement version.
+- **Change:** runs list and Run details show recorder, when, processing / measured / failed with reason, and the measurement version. Departure: The runs list shows "Recorded by" in the hosted copy, and a Processing or Failed badge on a run not yet measured. From code review: Run details say the verdict is the rules', never a model's (D1).
 - **Blocked by:** swagperf/T9
 - **Covers:** AC-10, AC-12, AC-14
 - **Verify:** `cd frontend && npx vitest run src/app/runMeta.test.ts`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 0375c69
 
 ### T4 — Exclude and restore from Run details
-- **Files:** `frontend/src/app/RunDetails.tsx`, `frontend/src/features/history/`, `frontend/src/app/exclude.test.tsx`
+- **Files:** `frontend/src/app/RunDetails.tsx`, `frontend/src/app/Exclusion.tsx`, `frontend/src/app/runMeta.ts`, `frontend/src/api/hooks.ts`, `frontend/src/features/history/`, `frontend/src/app/exclude.test.tsx`
 - **Change:** Exclude asks for a reason; excluded runs are marked and left out of the default list (a filter shows them); Restore; pinning is disabled for an excluded run, and Exclude is disabled on the pinned benchmark with "unpin it first".
 - **Blocked by:** swagperf/T13
 - **Covers:** AC-13
 - **Verify:** `cd frontend && npx vitest run src/app/exclude.test.tsx`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 0375c69
 
 ### T5 — Record from the laptop's Run details
-- **Files:** `frontend/src/app/RunDetails.tsx`, `frontend/src/app/record.test.tsx`
+- **Files:** `frontend/src/app/RunDetails.tsx`, `frontend/src/app/RecordToHosted.tsx`, `frontend/src/api/hooks.ts`, `frontend/src/api/types.ts`, `frontend/src/app/record.test.tsx`
 - **Change:** on the laptop, "Record to the hosted copy" (with the testers-only line) and, once done, "Recorded as #N".
 - **Blocked by:** swagperf/T17
 - **Covers:** AC-17, AC-19, AC-20
 - **Verify:** `cd frontend && npx vitest run src/app/record.test.tsx`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 0375c69
 
 ### T6 — Rebuild the bundled pages and run every frontend check
 - **Files:** none in this site (the image builds its own pages; the laptop's committed pages are dist/T1)
-- **Change:** none
+- **Change:** none Departure: There is no `npm run check`; the checks are the type check, the linter and the tests.
 - **Blocked by:** T1–T5
 - **Covers:** none
-- **Verify:** `cd frontend && npm run check && npx vitest run`
-- **Status:** todo
-- **Commit:**
+- **Verify:** `cd frontend && npm run typecheck && npm run lint && npm test`
+- **Status:** done
+- **Commit:** none; checked at d294873
 
 ### T7 — Check the branch's files lie in the declared sites
 - **Files:** none
@@ -78,5 +78,5 @@ so `vite.config.ts` does not change); the mode from `/api/mode`.
 - **Blocked by:** T1–T6
 - **Covers:** none
 - **Verify:** `test -z "$(git diff --name-only origin/main...HEAD | grep -v -E '^(swagperf/|frontend/src/|tests/|\.github/workflows/|web/dist/|plans/|[^/]+$)')"`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** none; checked at d294873

@@ -1,0 +1,142 @@
+# The hosted copy's release (SPEC-PAY-0089). On a push to main it resolves every Python
+# and npm package through the artifact repository, and fails if it cannot; it runs the
+# Python tests (with Postgres) and the frontend checks; it builds the image, tests that
+# image, pushes it to the `swagperf` repository and prints its digest. The digest is
+# what an apply is given. Nothing is deployed from here.
+name: release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  # An OIDC token, exchanged for the dependencies and release roles: no cloud key is stored anywhere.
+  id-token: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Repository variables, not secrets: the artifact repository's PyPI and npm addresses,
+      # the role that reads them, the image registry's address and the role that pushes to it.
+      ARTIFACT_REPOSITORY_PYPI_URL: ${{ vars.ARTIFACT_REPOSITORY_PYPI_URL }}
+      ARTIFACT_REPOSITORY_NPM_URL: ${{ vars.ARTIFACT_REPOSITORY_NPM_URL }}
+      DEPENDENCIES_ROLE: ${{ vars.DEPENDENCIES_ROLE }}
+      IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+      RELEASE_ROLE: ${{ vars.RELEASE_ROLE }}
+    services:
+      postgres:
+        image: postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: swagperf_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      # The artifact repository's token, through the dependencies role, before anything installs.
+      # A failure here fails the run; it never falls back to a public registry.
+      - name: artifact repository
+        run: |
+          set -eu
+          if [ -z "$ARTIFACT_REPOSITORY_PYPI_URL" ] || [ -z "$ARTIFACT_REPOSITORY_NPM_URL" ] || [ -z "$DEPENDENCIES_ROLE" ]; then
+            echo "::error::ARTIFACT_REPOSITORY_PYPI_URL, ARTIFACT_REPOSITORY_NPM_URL or DEPENDENCIES_ROLE is not set: a release resolves through the artifact repository only"
+            exit 1
+          fi
+          # https://<domain>-<owner>.d.codeartifact.<region>.amazonaws.com/pypi/<repository>/
+          host=$(printf '%s' "$ARTIFACT_REPOSITORY_PYPI_URL" | cut -d/ -f3)
+          region=$(printf '%s' "$host" | cut -d. -f4)
+          domain_and_owner=$(printf '%s' "$host" | cut -d. -f1)
+          owner=${domain_and_owner##*-}
+          domain=${domain_and_owner%-*}
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value)
+          echo "::add-mask::$token"
+          credentials=$(aws sts assume-role-with-web-identity --role-arn "$DEPENDENCIES_ROLE" \
+            --role-session-name "dependencies-$GITHUB_RUN_ID" --web-identity-token "$token" --duration-seconds 3600 \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          # shellcheck disable=SC2086 # three fields: the key's id, the key, the session token
+          set -- $credentials
+          echo "::add-mask::$2"; echo "::add-mask::$3"
+          repository_token=$(AWS_ACCESS_KEY_ID="$1" AWS_SECRET_ACCESS_KEY="$2" AWS_SESSION_TOKEN="$3" \
+            aws codeartifact get-authorization-token --region "$region" --domain "$domain" --domain-owner "$owner" \
+            --duration-seconds 0 --query authorizationToken --output text)
+          echo "::add-mask::$repository_token"
+          pypi="https://aws:${repository_token}@${ARTIFACT_REPOSITORY_PYPI_URL#https://}"
+          pypi="${pypi%/}/simple/"
+          npm_host="${ARTIFACT_REPOSITORY_NPM_URL#https://}"
+          # The same settings serve the runner's installs and, as build secrets, the image's.
+          printf '[global]\nindex-url = %s\n' "$pypi" > "$RUNNER_TEMP/pip.conf"
+          printf 'registry=%s\n//%s:_authToken=%s\n' "$ARTIFACT_REPOSITORY_NPM_URL" "${npm_host%/}/" "$repository_token" > "$RUNNER_TEMP/npmrc"
+          {
+            echo "PIP_INDEX_URL=$pypi"
+            echo "PIP_CONFIG_FILE=$RUNNER_TEMP/pip.conf"
+            echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/npmrc"
+          } >> "$GITHUB_ENV"
+      - name: python tests
+        env:
+          CI: '1'
+          SWAGPERF_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/swagperf_test
+        run: |
+          set -eu
+          python -m venv .venv
+          .venv/bin/pip install --no-cache-dir --require-hashes -r requirements-dev.lock
+          # Flashlight's summary runs through node in the audit tests.
+          npm ci --prefix flashlight --omit=dev --no-audit --no-fund
+          .venv/bin/python -m unittest discover -s tests
+      - name: frontend checks
+        working-directory: frontend
+        run: |
+          set -eu
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          npm test
+      - name: build
+        run: |
+          docker buildx build --load --platform linux/amd64 \
+            --secret id=pipconf,src="$RUNNER_TEMP/pip.conf" --secret id=npmrc,src="$RUNNER_TEMP/npmrc" \
+            -t "swagperf-release:$GITHUB_SHA" .
+      - name: image tests
+        run: |
+          SWAGPERF_TEST_IMAGE=1 SWAGPERF_TEST_IMAGE_TAG="swagperf-release:$GITHUB_SHA" \
+            .venv/bin/python -m unittest tests.test_image -v
+      - name: push
+        run: |
+          set -eu
+          if [ -z "$IMAGE_REGISTRY" ] || [ -z "$RELEASE_ROLE" ]; then
+            echo "::notice::IMAGE_REGISTRY or RELEASE_ROLE is not set: the image was built and tested, and not pushed"
+            exit 0
+          fi
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value)
+          echo "::add-mask::$token"
+          credentials=$(aws sts assume-role-with-web-identity --role-arn "$RELEASE_ROLE" \
+            --role-session-name "release-$GITHUB_RUN_ID" --web-identity-token "$token" --duration-seconds 900 \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          # shellcheck disable=SC2086 # three fields: the key's id, the key, the session token
+          set -- $credentials
+          echo "::add-mask::$2"; echo "::add-mask::$3"
+          export AWS_ACCESS_KEY_ID="$1" AWS_SECRET_ACCESS_KEY="$2" AWS_SESSION_TOKEN="$3"
+          AWS_REGION=$(printf '%s' "$IMAGE_REGISTRY" | cut -d. -f4)
+          export AWS_REGION
+          aws ecr get-login-password | docker login -u AWS --password-stdin "$IMAGE_REGISTRY" >/dev/null
+          docker tag "swagperf-release:$GITHUB_SHA" "$IMAGE_REGISTRY/swagperf:$GITHUB_SHA"
+          docker push -q "$IMAGE_REGISTRY/swagperf:$GITHUB_SHA" >/dev/null
+          # The digest an apply is given (swagperf_image_digest).
+          digest=$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGE_REGISTRY/swagperf:$GITHUB_SHA")
+          echo "pushed $digest"
+          echo "### swagperf image: \`${digest#*@}\`" >> "$GITHUB_STEP_SUMMARY"

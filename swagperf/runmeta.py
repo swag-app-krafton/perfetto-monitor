@@ -45,6 +45,8 @@ def merge(run, raw, app_name=None):
         "trace": trace,
         "sources": [k for k in ("capture", "from_trace") if (raw or {}).get(k)],
         "trace_error": tr.get("error"),
+        # SPEC-PAY-0089: the hosted run a laptop run became, once recorded.
+        "recorded": (raw or {}).get("recorded"),
     }
 
 

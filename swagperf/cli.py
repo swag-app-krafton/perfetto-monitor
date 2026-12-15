@@ -197,6 +197,40 @@ def _maps_resolve(n, sourcemaps):
     return 0
 
 
+def _record_flags(p):
+    """--record / --no-record: record what the command made to the hosted copy, or not,
+    without asking (SPEC-PAY-0089)."""
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--record", dest="record", action="store_true", default=None,
+                   help="record it to the hosted copy without asking")
+    g.add_argument("--no-record", dest="record", action="store_false",
+                   help="neither ask nor record")
+
+
+def _offer_record(n, refs):
+    from . import recorder
+    recorder.offer(refs, n.record)
+
+
+def _hosted_command(n):
+    """`config`, `login` and `logout` (SPEC-PAY-0089)."""
+    from . import cli_auth
+    try:
+        if n.cmd == "config" and n.config_cmd == "set":
+            print(f"  shared-url  {cli_auth.set_shared_url(n.value)}")
+        elif n.cmd == "config":
+            print(f"  shared-url  {cli_auth.shared_url() or '(not set)'}")
+        elif n.cmd == "login":
+            who = cli_auth.login()
+            print(f"  signed in to {cli_auth.shared_url()} as {who['name']} <{who['email']}>")
+        else:
+            print("  signed out" if cli_auth.logout() else "  not signed in")
+    except (ValueError, cli_auth.SignInFailed) as e:
+        print(f"  \033[31mERROR\033[0m {e}")
+        return 2
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="swagperf", description="Swag Pay Perfetto monitor")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -238,6 +272,7 @@ def main(argv=None):
                    help="capture N times; cold-start numbers are noisy, so several runs matter")
     c.add_argument("--analyse", action="store_true")
     c.add_argument("--label")
+    _record_flags(c)
 
     mn = sub.add_parser("manual", help="drive the app by hand; start/stop tracing yourself")
     mnx = mn.add_subparsers(dest="mcmd", required=True)
@@ -250,6 +285,7 @@ def main(argv=None):
     msp.add_argument("--label")
     msp.add_argument("--app")
     msp.add_argument("--no-analyse", action="store_true")
+    _record_flags(msp)
     mnx.add_parser("status", help="is a manual trace recording?")
     mnx.add_parser("abort", help="stop and discard without analysing")
 
@@ -271,6 +307,7 @@ def main(argv=None):
     sr.add_argument("--warm", action="store_true", help="warm starts instead of cold")
     sr.add_argument("--duration-ms", type=int, default=8000)
     sr.add_argument("--label")
+    _record_flags(sr)
     stx.add_parser("list", help="list stress tests")
     sh = stx.add_parser("show", help="show one stress test")
     sh.add_argument("id", type=int)
@@ -282,6 +319,7 @@ def main(argv=None):
     aur.add_argument("-n", "--iterations", type=int, default=5)
     aur.add_argument("--duration-ms", type=int, default=10000)
     aur.add_argument("--label")
+    _record_flags(aur)
     aux.add_parser("list", help="list Flashlight audits")
     aus = aux.add_parser("show", help="show one Flashlight audit")
     aus.add_argument("id", type=int)
@@ -295,6 +333,19 @@ def main(argv=None):
     d.add_argument("--no-open", action="store_true")
 
     sub.add_parser("list", help="list recorded runs")
+
+    # SPEC-PAY-0089: the hosted copy, which recorded runs go to.
+    cf = sub.add_parser("config", help="this laptop's swagperf settings")
+    cfs = cf.add_subparsers(dest="config_cmd", required=True)
+    cset = cfs.add_parser("set", help="set a setting")
+    cset.add_argument("name", choices=["shared-url"])
+    cset.add_argument("value")
+    cget = cfs.add_parser("get", help="show a setting")
+    cget.add_argument("name", choices=["shared-url"])
+    rec = sub.add_parser("record", help="record a run, stress:N or audit:N to the hosted copy")
+    rec.add_argument("ref", nargs="+", help="a run id, stress:N or audit:N")
+    sub.add_parser("login", help="sign in to the hosted copy (tokens go to the keychain)")
+    sub.add_parser("logout", help="sign out of the hosted copy (removes the tokens from the keychain)")
 
     tr = sub.add_parser("triage", help="what runs since the last PM review raised, for the tracker")
     tr.add_argument("--after", type=int, help="review runs after this id (default: the tracker's marker)")
@@ -400,6 +451,11 @@ def main(argv=None):
 
     n = ap.parse_args(argv)
 
+    if n.cmd in ("config", "login", "logout"):
+        return _hosted_command(n)
+    if n.cmd == "record":
+        from . import recorder
+        return 0 if len(recorder.offer(n.ref, True)) else 1
     if n.cmd == "analyse":
         from . import catalogue
         if n.trace.rstrip("/").endswith(".trace"):
@@ -470,6 +526,7 @@ def main(argv=None):
         # An iOS capture is always a cold launch under xctrace.
         cold = n.cold or ios
         rc = 0
+        made = []
         for i in range(max(n.repeat, 1)):
             out = n.out or (f"traces/{'ios/' if ios else ''}{n.pkg}_"
                             f"{'cold' if cold else 'warm'}_{i:02d}.pftrace")
@@ -498,6 +555,7 @@ def main(argv=None):
                 args += ["--label", lbl, "--no-review"]
                 rc = main(args) or rc
                 rid = store.run_id_for_trace(p)
+                made.append(rid)
                 if meta and rid:
                     store.set_run_meta(rid, "capture", {**meta, "moment": "before capture"})
                 if rid and not ios:
@@ -507,6 +565,7 @@ def main(argv=None):
         if n.analyse:
             from . import pm
             print(f"  {pm.request_review()}", file=sys.stderr)
+        _offer_record(n, made)
         return rc
 
     if n.cmd == "seed":
@@ -566,10 +625,12 @@ def main(argv=None):
         if lost:
             print(f"  \033[31mERROR\033[0m not analysed: {lost}")
             return 1
-        return main(["analyse", p, "--label", n.label or "manual-session"]
-                    + (["--app", n.app] if n.app else [])
-                    + (["--device", (device_info().get("model") or "")]
-                       if device_info().get("model") else []))
+        rc = main(["analyse", p, "--label", n.label or "manual-session"]
+                  + (["--app", n.app] if n.app else [])
+                  + (["--device", (device_info().get("model") or "")]
+                     if device_info().get("model") else []))
+        _offer_record(n, [store.run_id_for_trace(p)])
+        return rc
 
     if n.cmd == "screens":
         from .screens import extract_screens
@@ -622,6 +683,7 @@ def main(argv=None):
                 print(f"\n  \033[31mFAILED\033[0m {j.get('error')}")
                 return 1
             _print_stress(store.stress_get(j["result"]["stress_id"]))
+            _offer_record(n, [f"stress:{j['result']['stress_id']}"])
             return 0
         if n.scmd == "list":
             rows = store.stress_list()
@@ -665,6 +727,7 @@ def main(argv=None):
             if j["state"] == "error":
                 print(f"\n  \033[31mFAILED\033[0m {j.get('error')}")
                 return 1
+            _offer_record(n, [f"audit:{j['audit_id']}"] if j.get("audit_id") else [])
             return 0
         if n.aucmd == "list":
             rows = store.audit_list()
@@ -969,7 +1032,12 @@ def main(argv=None):
         return 0
 
     if n.cmd == "dashboard":
-        from .server import serve
+        from . import server, settings
+        if settings.hosted():
+            # SPEC-PAY-0089: the hosted copy (its image runs this), behind the ingress.
+            server.serve_hosted(n.port)
+            return 0
+        serve = server.serve
         url = f"http://127.0.0.1:{n.port}"
         if not n.no_open:
             webbrowser.open(url)

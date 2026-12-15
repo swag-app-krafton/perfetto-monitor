@@ -167,6 +167,8 @@ export interface RunDetails {
   trace: Partial<{ path: string; size_mb: number; duration_s: number; perfetto_version: string; xctrace_version: string; utc_offset_min: number; uuid: string }>
   /** Which sources contributed: "capture" (adb at capture time), "from_trace". */
   sources: string[]
+  /** On the laptop: the hosted copy's answer when the run was recorded there. */
+  recorded?: RecordedTo | null
   trace_error?: string | null
 }
 
@@ -214,7 +216,31 @@ export interface Run {
   analysis_meta?: { model: string | null; created: string } | null
   summary?: SummaryMeta | null
   meta: RunDetails
+  /** The hosted copy's recording of the run; absent on the laptop. */
+  state?: RecordingState | null
+  /** Why measuring failed, when it did. */
+  failure?: string | null
+  recorded_by_name?: string | null
+  recorded_by_email?: string | null
+  recorded_at?: string | null
+  /** The measuring code's version the run's numbers came from. */
+  measurement_version?: string | null
+  excluded_by?: string | null
+  excluded_at?: string | null
+  excluded_reason?: string | null
 }
+
+/** Where a laptop run was recorded: the hosted copy's id for it, and its address. */
+export interface RecordedTo {
+  hosted_id: number
+  url: string
+  at: string
+  /** The hosted copy already had this trace. */
+  duplicate: boolean
+}
+
+/** A recorded run on the hosted copy: waiting to be measured, measured, or failed. */
+export type RecordingState = 'processing' | 'measured' | 'failed'
 
 export type Platform = 'android' | 'ios'
 

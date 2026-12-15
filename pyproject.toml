@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swagperf"
+version = "0.1.0"
+description = "Perfetto profiling and regression monitoring for Android and iOS apps"
+# Laptops run 3.9; the hosted image runs 3.12.
+requires-python = ">=3.9"
+dependencies = [
+    # Its trace processor version is the one the image fetches by checksum.
+    "perfetto==0.58.2",
+]
+
+[project.optional-dependencies]
+# The hosted copy: Postgres, the trace bucket, and sign-in tokens.
+hosted = [
+    "psycopg[binary]~=3.2.13",
+    "boto3~=1.42",
+    "PyJWT[crypto]~=2.10",
+]
+# The laptop's swagperf login and record: the sign-in is kept in the keychain.
+record = [
+    "keyring~=25.6",
+]
+# Model summaries and Copilot on the laptop; never in the hosted copy.
+summaries = [
+    "anthropic>=0.40",
+]
+test = [
+    "swagperf[hosted,record]",
+    "moto[s3]~=5.1",
+    "PyYAML~=6.0",
+]
+
+[project.scripts]
+swagperf = "swagperf.cli:main"
+
+[tool.setuptools]
+packages = ["swagperf"]

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { api, isHosted } from './client'
 import type {
   Audit,
   ComparePayload,
@@ -104,6 +104,7 @@ export const useDevice = (platform: Platform = 'android') =>
     queryKey: keys.device(platform),
     queryFn: () => api.get<DevicePayload>(`/api/device?platform=${platform}`),
     refetchInterval: 15_000,
+    enabled: !isHosted(), // no devices in the hosted copy
   })
 
 export const useManualStatus = (poll = false) =>
@@ -143,7 +144,7 @@ export const useJob = (id: string | null) =>
   useQuery({
     queryKey: keys.job(id ?? ''),
     queryFn: () => api.get<Job>(`/api/jobs?id=${encodeURIComponent(id ?? '')}`),
-    enabled: !!id,
+    enabled: !!id && !isHosted(),
     refetchInterval: (q) => (q.state.data && ['done', 'error'].includes(q.state.data.state) ? false : 1_200),
   })
 
@@ -162,6 +163,35 @@ export function useBenchmarkMutations() {
     }),
   }
 }
+
+/** On the hosted copy: leave a run out of baselines and trends, or put it back (SPEC-PAY-0089). */
+export function useExclusionMutations() {
+  const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.history })
+  return {
+    exclude: useMutation({
+      mutationFn: (v: { runId: number; reason: string }) => api.post('/api/run/exclude', { run_id: v.runId, reason: v.reason }),
+      onSuccess: refresh,
+    }),
+    restore: useMutation({
+      mutationFn: (runId: number) => api.post('/api/run/restore', { run_id: runId }),
+      onSuccess: refresh,
+    }),
+  }
+}
+
+/** On the laptop: send a run to the hosted copy (SPEC-PAY-0089). */
+export function useRecordToHosted(runId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post(`/api/record/${runId}`, {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.runMeta(runId) }),
+  })
+}
+
+/** Excluded runs too, for the runs list's filter. Fetched only while it is on. */
+export const useHistoryWithExcluded = (enabled: boolean) =>
+  useQuery({ queryKey: [...keys.history, 'excluded'], queryFn: () => api.get<HistoryPayload>('/api/history?excluded=1'), enabled })
 
 export const startCapture = (v: { pkg: string; cold: boolean; duration_ms: number; platform?: Platform; ai_summary?: boolean }) =>
   api.post<{ job_id: string }>('/api/capture/start', v)
@@ -199,6 +229,7 @@ export const useRecentJobs = () =>
       api
         .get<{ jobs: (Job & { kind: string; pkg?: string; started: number; duration_ms?: number; cold?: boolean; platform?: Platform })[] }>('/api/jobs')
         .then((r) => r.jobs),
+    enabled: !isHosted(), // nothing runs jobs in the hosted copy
     refetchInterval: (q) => (q.state.data?.some((j) => j.state === 'queued' || j.state === 'running') ? 1_500 : false),
   })
 

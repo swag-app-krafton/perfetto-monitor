@@ -7,6 +7,7 @@ import { HomeRedirect } from './HomeRedirect'
 import { Moved } from './Moved'
 import { MOVED_PATHS, SCREENS } from './routes'
 import { withNewBuild } from './staleBuild'
+import { basePath } from '@/api/client'
 
 /** Each screen is its own chunk, loaded on first visit; a tab older than the
  *  build reloads instead of failing (staleBuild.ts). */
@@ -56,4 +57,4 @@ export const router = createBrowserRouter([
       { path: '*', element: <Navigate to="/overview" replace /> },
     ],
   },
-])
+], { basename: basePath() || undefined })
