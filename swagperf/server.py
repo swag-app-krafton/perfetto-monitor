@@ -1,8 +1,8 @@
 """Local dashboard server: static page + JSON history API."""
 import json, os, tempfile, threading, time
 from http.server import HTTPServer, ThreadingHTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
-from . import runmeta, store
+from urllib.parse import urlencode, urlparse, parse_qs
+from . import auth, runmeta, store
 from .budgets import STEP_BUDGETS_MS, GLOBAL_BUDGETS, RISK_MAP, startup_target
 
 WEB = os.path.join(os.path.dirname(__file__), "..", "web")
@@ -409,6 +409,9 @@ class H(SimpleHTTPRequestHandler):
             return
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if u.path == "/api/mode":
+            # The laptop copy captures; the hosted copy answers this itself (HostedH).
+            return self._json({"mode": "laptop", "capture": True, "summaries": True})
         if u.path.startswith("/api/history"):
             return self._json(_payload())
         if u.path == "/api/trend":
@@ -742,6 +745,220 @@ class H(SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+# ------------------------------------------------------------- the hosted copy
+# SPEC-PAY-0089: the same handler, served on the internal ingress under one prefix.
+# The ingress admits the VPN alone; here, a request must be addressed to the
+# ingress's host name, a browser's Origin must be that host over https, and a
+# write carries the write header, as on the laptop. The prefix is taken off before
+# the laptop's routes see the path, so every route is the laptop's own.
+
+def hosted_access_error(method, headers, allowed_hosts):
+    """Why the hosted copy must refuse a request, or None to serve it."""
+    if _host_name(headers.get("Host")) not in allowed_hosts:
+        return "host_not_allowed"
+    origin = headers.get("Origin")
+    if origin is not None:
+        o = urlparse(origin.strip().lower())
+        if o.scheme != "https" or _host_name(o.netloc) not in allowed_hosts:
+            return "origin_not_allowed"
+    if method not in ("GET", "HEAD") and headers.get(WRITE_HEADER) != "1":
+        return "missing_x_swagperf_header"
+    return None
+
+
+class HostedH(H):
+    """The handler in hosted mode. `app` (a HostedApp) is set on a subclass."""
+    app = None
+
+    def _refused(self):
+        return False  # the hosted gate (_gate) has already run
+
+    def _error(self, code, err):
+        """An error answer: JSON, or headers alone for HEAD. Returns True."""
+        if self.command == "HEAD":
+            self.send_response(code)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self._json({"error": err}, code)
+        return True
+
+    def _gate(self):
+        """Answer and return True when the request is refused, outside the prefix,
+        or the health check. Otherwise strip the prefix and return False."""
+        cfg = self.app.config
+        err = hosted_access_error(self.command, self.headers, cfg.allowed_hosts)
+        if err:
+            return self._error(403, err)
+        u = urlparse(self.path)
+        base = cfg.base_path
+        if u.path != base and not u.path.startswith(base + "/"):
+            return self._error(404, "not_found")
+        rest = u.path[len(base):] or "/"
+        self.path = rest + (f"?{u.query}" if u.query else "")
+        if rest == "/api/health":
+            self._health()
+            return True
+        if rest in ("/signin", "/signin/callback", "/signout") and self.command == "GET":
+            getattr(self, "_" + rest.strip("/").replace("/", "_"))(parse_qs(u.query))
+            return True
+        self.person = self._signed_in()
+        if self.person is None:
+            if rest.startswith("/api/"):
+                return self._error(401, "sign_in_required")
+            return self._redirect(f"{base}/signin?" + urlencode({"next": self.path}))
+        if self._is_capture(rest):
+            return self._error(404, "not_found")
+        if rest == "/api/mode":
+            return self._json({"mode": "hosted", "capture": False, "summaries": False}) or True
+        if rest == "/api/me":
+            return self._json(self.person) or True
+        return False
+
+    # --- sign-in (SPEC-PAY-0089 behaviour 3)
+
+    def _cookie(self, name):
+        from http.cookies import SimpleCookie
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie") or "")
+        except Exception:
+            return None
+        return jar[name].value if name in jar else None
+
+    def _set_cookie(self, name, value, max_age):
+        self.send_header("Set-Cookie", f"{name}={value}; Path={self.app.config.base_path}; Max-Age={max_age}; "
+                                       "HttpOnly; Secure; SameSite=Lax")
+
+    def _redirect(self, location, cookies=()):
+        self.send_response(302)
+        self.send_header("Location", location)
+        for name, value, max_age in cookies:
+            self._set_cookie(name, value, max_age)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
+    def _signed_in(self):
+        """The signed-in person, from a Bearer ID token or the session cookie; else None."""
+        cfg = self.app.config
+        h = self.headers.get("Authorization") or ""
+        if h.startswith("Bearer "):
+            try:
+                return auth.person(self.app.verifier.claims(h[7:].strip()))
+            except auth.SignInError:
+                return None
+        s = auth.unsign(cfg.session_key, self._cookie(auth.SESSION_COOKIE))
+        return {k: s.get(k) for k in ("sub", "email", "name")} if s else None
+
+    def _callback_uri(self):
+        cfg = self.app.config
+        return f"{cfg.oidc_redirect_origin}{cfg.base_path}/signin/callback"
+
+    def _signin(self, q):
+        cfg = self.app.config
+        nxt = (q.get("next") or ["/"])[0]
+        if not nxt.startswith("/") or nxt.startswith("//"):
+            nxt = "/"
+        verifier, challenge = auth.pkce()
+        state = auth.secrets.token_urlsafe(16)
+        flow = auth.sign(cfg.session_key, {"state": state, "verifier": verifier, "next": nxt}, auth.FLOW_SECONDS)
+        go = f"{cfg.authorize_base}/oauth2/authorize?" + urlencode({
+            "response_type": "code", "client_id": cfg.oidc_web_client_id, "redirect_uri": self._callback_uri(),
+            "scope": "openid email profile", "state": state, "code_challenge": challenge,
+            "code_challenge_method": "S256"})
+        self._redirect(go, [(auth.FLOW_COOKIE, flow, auth.FLOW_SECONDS)])
+
+    def _signin_callback(self, q):
+        cfg = self.app.config
+        flow = auth.unsign(cfg.session_key, self._cookie(auth.FLOW_COOKIE))
+        if not flow or flow.get("state") != (q.get("state") or [None])[0] or not q.get("code"):
+            return self._error(400, "sign_in_state_mismatch")
+        from urllib.request import Request, urlopen
+        form = urlencode({"grant_type": "authorization_code", "client_id": cfg.oidc_web_client_id,
+                          "code": q["code"][0], "redirect_uri": self._callback_uri(),
+                          "code_verifier": flow["verifier"]}).encode()
+        try:
+            with urlopen(Request(f"{cfg.authorize_base}/oauth2/token", data=form,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"}), timeout=15) as r:
+                tokens = json.loads(r.read())
+            who = auth.person(self.app.verifier.claims(tokens["id_token"]))
+        except Exception:
+            return self._error(401, "sign_in_failed")
+        session = auth.sign(cfg.session_key, who, auth.SESSION_SECONDS)
+        self._redirect(f"{cfg.base_path}{flow['next']}",
+                       [(auth.SESSION_COOKIE, session, auth.SESSION_SECONDS), (auth.FLOW_COOKIE, "", 0)])
+
+    def _signout(self, q):
+        cfg = self.app.config
+        leave = f"{cfg.authorize_base}/logout?" + urlencode({
+            "client_id": cfg.oidc_web_client_id, "logout_uri": f"{cfg.oidc_redirect_origin}{cfg.base_path}/signin"})
+        self._redirect(leave, [(auth.SESSION_COOKIE, "", 0)])
+
+    # --- no capture in the hosted copy (SPEC-PAY-0089 behaviour 5)
+
+    _CAPTURE_GET = ("/api/device", "/api/manual/", "/api/jobs", "/api/tokens")
+    _CAPTURE_POST = ("/api/capture/start", "/api/stress/start", "/api/manual/start", "/api/manual/stop",
+                     "/api/manual/abort", "/api/audit/start")
+
+    def _is_capture(self, path):
+        if self.command == "POST":
+            return path in self._CAPTURE_POST
+        return path.startswith(self._CAPTURE_GET)
+
+    def _health(self):
+        """200 while the database answers; the ingress's health check."""
+        try:
+            c = store.connect()
+            c.execute("select 1").fetchone()
+            c.close()
+        except Exception:
+            return self._json({"ok": False}, 503)
+        self._json({"ok": True})
+
+    def do_HEAD(self):
+        if self._gate():
+            return
+        super().do_HEAD()
+
+    def do_GET(self):
+        if self._gate():
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        if self._gate():
+            return
+        super().do_POST()
+
+
+class HostedApp:
+    """The hosted copy's state: its settings and its request handler."""
+
+    def __init__(self, config, *, start_worker=True):
+        self.config = config
+        self.verifier = auth.Verifier(config.oidc_issuer, config.client_ids)
+        self.handler = type("HostedHandler", (HostedH,), {"app": self})
+
+    def stop(self):
+        pass
+
+
+def hosted_app(config, *, start_worker=True):
+    return HostedApp(config, start_worker=start_worker)
+
+
+def serve_hosted(port=8787):
+    """The hosted copy: its settings from the environment, on every interface (it
+    runs in a private subnet, behind the internal ingress)."""
+    from . import settings
+    cfg = settings.load()
+    store.DB = cfg.store
+    app = hosted_app(cfg)
+    print(f"  swagperf hosted copy -> :{port}{cfg.base_path}")
+    ThreadingHTTPServer(("0.0.0.0", port), app.handler).serve_forever()
 
 
 def serve(port=8787):
