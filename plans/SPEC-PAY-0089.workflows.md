@@ -18,12 +18,12 @@ Copied from kinvrs-pay-admin-panel's `release.yml`; repository variables `ARTIFA
 
 ### T1 — Release on `main`: test, build, push, print the digest
 - **Files:** `.github/workflows/release.yml`
-- **Change:** on push to `main`: dependencies role → pip and npm at the artifact repository only → Python 3.12 tests with a Postgres service and `CI=1` → frontend `npm run check` → release role → registry login → build and push `swagperf:${GITHUB_SHA}` → print the digest. Actions pinned to full commits.
+- **Change:** on push to `main`: dependencies role → pip and npm at the artifact repository only → Python 3.12 tests with a Postgres service and `CI=1` → frontend `npm run check` → release role → registry login → build and push `swagperf:${GITHUB_SHA}` → print the digest. Actions pinned to full commits. Departure: The frontend checks are the type check, the linter and the tests (there is no `npm run check`); the image is built with buildx, the artifact repository passed as build secrets, and the image test runs on that image; while `IMAGE_REGISTRY` or `RELEASE_ROLE` is unset the image is built and tested but not pushed.
 - **Blocked by:** root/T1, root/T2
 - **Covers:** AC-22
 - **Verify:** `actionlint .github/workflows/release.yml && .venv/bin/python -m unittest tests.test_release_workflow -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 38ff229
 
 ### T2 — Check the branch's files lie in the declared sites
 - **Files:** none
@@ -31,5 +31,5 @@ Copied from kinvrs-pay-admin-panel's `release.yml`; repository variables `ARTIFA
 - **Blocked by:** T1
 - **Covers:** none
 - **Verify:** `test -z "$(git diff --name-only origin/main...HEAD | grep -v -E '^(swagperf/|frontend/src/|tests/|\.github/workflows/|web/dist/|plans/|[^/]+$)')"`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** none; checked at d294873

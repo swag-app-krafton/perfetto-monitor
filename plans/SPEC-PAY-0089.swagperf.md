@@ -89,48 +89,48 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 
 ### T8 — Add the recording columns to both stores
 - **Files:** `swagperf/store.py`
-- **Change:** runs and Flashlight audits gain `state`, `failure`, `content_sha`, `recorded_by_name`, `recorded_by_email`, `recorded_at`, `measurement_version`, `excluded_by`, `excluded_at`, `excluded_reason`; laptop runs keep `meta_json.recorded = {hosted_id, at}`. Migrations for both backends.
+- **Change:** runs and Flashlight audits gain `state`, `failure`, `content_sha`, `recorded_by_name`, `recorded_by_email`, `recorded_at`, `measurement_version`, `excluded_by`, `excluded_at`, `excluded_reason`; laptop runs keep `meta_json.recorded = {hosted_id, at}`. Migrations for both backends. Departure: Flashlight audits keep their own `state` and `error`, so they gain every recording column but those two; a laptop run's `meta_json.recorded` is `{hosted_id, url, at, duplicate}`, written by T17.
 - **Blocked by:** T2
 - **Covers:** AC-15
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_store_backends -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 6b13b7e
 
 ### T9 — Record a Perfetto trace: store, queue, measure with the laptop's code
-- **Files:** `swagperf/ingest.py`, `swagperf/measure_queue.py`, `swagperf/server.py`
-- **Change:** `POST /api/record` stores the file by SHA-256 and queues the run (202); a worker runs `extract_any`, `capture_problems` (an empty capture is refused and nothing kept), `store.record`, the rules verdict (D1); the run keeps the recorder from the token and the measurement version; the same SHA-256 answers with the first run, saying when it is excluded.
+- **Files:** `swagperf/ingest.py`, `swagperf/measure_queue.py`, `swagperf/server.py`, `swagperf/store.py`, `swagperf/blobs.py`, `swagperf/settings.py`, `swagperf/db.py`
+- **Change:** `POST /api/record` stores the file by SHA-256 and queues the run (202); a worker runs `extract_any`, `capture_problems` (an empty capture is refused and nothing kept), `store.record`, the rules verdict (D1); the run keeps the recorder from the token and the measurement version; the same SHA-256 answers with the first run, saying when it is excluded. Departure: A recording waits in a local spool (`SWAGPERF_SPOOL`) and goes to the files store only once it is accepted, so a refused trace leaves no file and the store needs no delete; refusals are kept in `recording_refusals`, so polling answers `refused` with its reason; a duplicate answers 200 (202 when a failed recording is recorded again, which queues it again); every answer carries `kind`, and polling is `GET /api/record?kind=&id=`; `captured_at` is optional.
 - **Blocked by:** T5, T6, T7, T8, tests/T7, tests/T9
 - **Covers:** AC-7, AC-9, AC-10, AC-11
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_record tests.test_hosted_refusals -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 851a09a
 
 ### T10 — Measure one at a time, in arrival order, and resume after a restart
-- **Files:** `swagperf/measure_queue.py`, `swagperf/settings.py`
-- **Change:** `SWAGPERF_MEASURE_WORKERS` (default 1) workers take the oldest queued run; failure keeps its reason; runs left `processing` are queued again at start.
+- **Files:** `swagperf/measure_queue.py`, `swagperf/settings.py`, `swagperf/store.py`, `swagperf/db.py`
+- **Change:** `SWAGPERF_MEASURE_WORKERS` (default 1) workers take the oldest queued run; failure keeps its reason; runs left `processing` are queued again at start. Departure: On Postgres the schema is applied once per process under an advisory lock, so the worker and request threads never race to create it.
 - **Blocked by:** T9, tests/T10
 - **Covers:** AC-12
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_queue -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 851a09a
 
 ### T11 — Record a Flashlight audit and summarise it with the laptop's summary code
-- **Files:** `swagperf/ingest.py`, `swagperf/flashlight.py`
-- **Change:** `kind: audit` stores the results file; the worker calls `summarise()` from `flashlight/summary.js` through `node` with the results; only a finished audit is accepted.
+- **Files:** `swagperf/ingest.py`, `swagperf/flashlight.py`, `swagperf/measure_queue.py`, `swagperf/store.py`
+- **Change:** `kind: audit` stores the results file; the worker calls `summarise()` from `flashlight/summary.js` through `node` with the results; only a finished audit is accepted. Departure: An unfinished audit (no successful iteration) is refused in the request itself, before anything is queued.
 - **Blocked by:** T9, tests/T8
 - **Covers:** AC-8
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_audit -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 851a09a
 
 ### T12 — Record a stress test as its session runs plus its stress record
-- **Files:** `swagperf/ingest.py`, `swagperf/store.py`
-- **Change:** facts carry `stress = {key, seq, of, label, cold}`; the stress record is made on the first session and finished when the last is measured.
+- **Files:** `swagperf/ingest.py`, `swagperf/store.py`, `swagperf/measure_queue.py`
+- **Change:** facts carry `stress = {key, seq, of, label, cold}`; the stress record is made on the first session and finished when the last is measured. Departure: The stress facts also carry `platform`; a refused session clears its session's run, a failed one keeps it.
 - **Blocked by:** T10, tests/T11
 - **Covers:** AC-17
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_stress -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 851a09a
 
 ### T13 — Exclude and restore a run
 - **Files:** `swagperf/store.py`, `swagperf/server.py`, `swagperf/trend.py`
@@ -138,44 +138,44 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 - **Blocked by:** T9, tests/T12
 - **Covers:** AC-13
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_exclude -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 987269c
 
 ### T14 — Re-measure every stored run when the measurement version changes
-- **Files:** `swagperf/measure_queue.py`, `swagperf/server.py`
-- **Change:** at start, runs and Flashlight audits with another measurement version are queued again; each run's version is in its API answer.
+- **Files:** `swagperf/store.py`, `swagperf/server.py`
+- **Change:** at start, runs and Flashlight audits with another measurement version are queued again; each run's version is in its API answer. Departure: A recording refused on re-measure (its file fetched from the store) is marked failed, not deleted.
 - **Blocked by:** T10, T11, tests/T13
 - **Covers:** AC-14
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_remeasure -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 52314df
 
 ### T15 — Keep model summaries off in the hosted copy
-- **Files:** `swagperf/server.py`, `swagperf/analyst.py`, `swagperf/copilot.py`
-- **Change:** in hosted mode the summary and Copilot routes answer that summaries are off; no model key is read and no model call is made.
+- **Files:** `swagperf/server.py`
+- **Change:** in hosted mode the summary and Copilot routes answer that summaries are off; no model key is read and no model call is made. Departure: The hosted copy answers 403 `summaries_off` before any model code is reached, so `analyst.py` and `copilot.py` did not change.
 - **Blocked by:** T5, tests/T14
 - **Covers:** AC-16
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_hosted_no_model -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 74dbdc5
 
 ### T16 — `swagperf login`, `logout` and the shared address
-- **Files:** `swagperf/cli.py`, `swagperf/cli_auth.py`
-- **Change:** `swagperf config set shared-url …`; `login` opens the browser for PKCE with a loopback callback and keeps tokens in the keychain (`keyring`), refreshing them; `logout` removes them; nothing is written to a file.
+- **Files:** `swagperf/cli.py`, `swagperf/cli_auth.py`, `swagperf/server.py`
+- **Change:** `swagperf config set shared-url …`; `login` opens the browser for PKCE with a loopback callback and keeps tokens in the keychain (`keyring`), refreshing them; `logout` removes them; nothing is written to a file. Departure: The hosted copy's open `GET /api/signin-config` gives the command line the sign-in address and its client.
 - **Blocked by:** T5, tests/T15
 - **Covers:** AC-18
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_cli_login -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** eff3243
 
 ### T17 — Ask to record after each run, and `swagperf record`
-- **Files:** `swagperf/cli.py`, `swagperf/recorder.py`, `swagperf/server.py`
-- **Change:** after `capture`, `stress run`, `manual stop` and `audit run`, ask "Record this run to the hosted copy? Only runs from testers' devices and test accounts. [y/N]"; `--record`/`--no-record`; `swagperf record <run | stress:N | audit:N>`; the laptop server's `POST /api/record/<ref>` for Run details; without a sign-in it says so and sends nothing; the laptop run keeps the hosted id.
+- **Files:** `swagperf/cli.py`, `swagperf/recorder.py`, `swagperf/server.py`, `swagperf/runmeta.py`, `swagperf/store.py`
+- **Change:** after `capture`, `stress run`, `manual stop` and `audit run`, ask "Record this run to the hosted copy? Only runs from testers' devices and test accounts. [y/N]"; `--record`/`--no-record`; `swagperf record <run | stress:N | audit:N>`; the laptop server's `POST /api/record/<ref>` for Run details; without a sign-in it says so and sends nothing; the laptop run keeps the hosted id. Departure: `runmeta.py` passes `recorded` to the page; the `dashboard` command serves the hosted copy in hosted mode (the image's start command); the hosted copy answers 404 to `POST /api/record/<ref>`.
 - **Blocked by:** T9, T11, T12, T16, tests/T16
 - **Covers:** AC-17, AC-19, AC-20
 - **Verify:** `SWAGPERF_TEST_PG_URL=$PG .venv/bin/python -m unittest tests.test_cli_record -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 8af3dd3
 
 ### T18 — Check the branch's files lie in the declared sites
 - **Files:** none
@@ -183,5 +183,5 @@ Store access goes through one adapter (`swagperf/db.py`) with SQLite and Postgre
 - **Blocked by:** T1–T17
 - **Covers:** none
 - **Verify:** `test -z "$(git diff --name-only origin/main...HEAD | grep -v -E '^(swagperf/|frontend/src/|tests/|\.github/workflows/|web/dist/|plans/|[^/]+$)')"`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** none; checked at d294873

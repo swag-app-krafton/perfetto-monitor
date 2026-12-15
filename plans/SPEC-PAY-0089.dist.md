@@ -20,8 +20,8 @@ The laptop dashboard serves these committed pages; they are rebuilt from `fronte
 - **Blocked by:** src/T6
 - **Covers:** none
 - **Verify:** `cd frontend && npm run build && git diff --exit-code -- ../web/dist` (the committed pages equal a fresh build)
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** d294873
 
 ### T2 — Check the branch's files lie in the declared sites
 - **Files:** none
@@ -29,5 +29,5 @@ The laptop dashboard serves these committed pages; they are rebuilt from `fronte
 - **Blocked by:** T1
 - **Covers:** none
 - **Verify:** `test -z "$(git diff --name-only origin/main...HEAD | grep -v -E '^(swagperf/|frontend/src/|tests/|\.github/workflows/|web/dist/|plans/|[^/]+$)')"`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** none; checked at d294873

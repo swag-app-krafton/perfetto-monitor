@@ -19,21 +19,21 @@ pins, fetched at build with `ADD --checksum=sha256:…`, nothing fetched at run 
 
 ### T1 — Declare the dependencies and lock them
 - **Files:** `pyproject.toml`, `requirements-hosted.lock`, `requirements-dev.lock`
-- **Change:** runtime, hosted, laptop-record and test dependencies; locks with hashes (`pip-compile --generate-hashes`).
+- **Change:** runtime, hosted, laptop-record and test dependencies; locks with hashes (`pip-compile --generate-hashes`). Departure: The locks are made with `uv pip compile --generate-hashes` for Python 3.12 on linux x86-64, the image's and the release's, so they are checked for that target; the laptop's Python 3.9 cannot install them.
 - **Blocked by:** none
 - **Covers:** none
-- **Verify:** `.venv/bin/python -m pip install --dry-run --require-hashes -r requirements-hosted.lock`
-- **Status:** todo
-- **Commit:**
+- **Verify:** `uv pip install --dry-run --require-hashes --python-version 3.12 --python-platform x86_64-manylinux_2_28 --target "$(mktemp -d)" -r requirements-hosted.lock`
+- **Status:** done
+- **Commit:** 55adc99
 
 ### T2 — The image
 - **Files:** `Dockerfile`, `.dockerignore`
-- **Change:** stages: pages (`npm ci`, `vite build --base=/swagperf/`), Flashlight's packages (`npm ci` in `flashlight/`), Python dependencies from the lock, the trace processor with its checksum, then a run stage on `python:3.12-slim` with Node for Flashlight's summary, non-root, `EXPOSE 8787`, `SWAGPERF_MODE=hosted`. `.dockerignore` keeps `traces/`, `history.db`, `apps.local.json`, `sourcemaps/`, `graphify-out/`, `.venv/`, `node_modules/` out.
+- **Change:** stages: pages (`npm ci`, `vite build --base=/swagperf/`), Flashlight's packages (`npm ci` in `flashlight/`), Python dependencies from the lock, the trace processor with its checksum, then a run stage on `python:3.12-slim` with Node for Flashlight's summary, non-root, `EXPOSE 8787`, `SWAGPERF_MODE=hosted`. `.dockerignore` keeps `traces/`, `history.db`, `apps.local.json`, `sourcemaps/`, `graphify-out/`, `.venv/`, `node_modules/` out. Departure: `.dockerignore` lists what goes in rather than what stays out; the trace processor comes from a stage per architecture, linux/amd64 for the hosted copy and linux/arm64 so the image test runs on an Apple laptop; swagperf runs from `/app` through a `swagperf` launcher rather than being installed.
 - **Blocked by:** T1
 - **Covers:** AC-21
 - **Verify:** `SWAGPERF_TEST_IMAGE=1 .venv/bin/python -m unittest tests.test_image -v`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 365db3b
 
 ### T3 — Explain the hosted copy and recording in the README
 - **Files:** `README.md`
@@ -41,8 +41,8 @@ pins, fetched at build with `ADD --checksum=sha256:…`, nothing fetched at run 
 - **Blocked by:** swagperf/T17
 - **Covers:** none
 - **Verify:** `grep -q "swagperf login" README.md && grep -q "testers' devices" README.md`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** 34c91d0
 
 ### T4 — Check the branch's files lie in the declared sites
 - **Files:** none
@@ -50,5 +50,5 @@ pins, fetched at build with `ADD --checksum=sha256:…`, nothing fetched at run 
 - **Blocked by:** T1–T3
 - **Covers:** none
 - **Verify:** `test -z "$(git diff --name-only origin/main...HEAD | grep -v -E '^(swagperf/|frontend/src/|tests/|\.github/workflows/|web/dist/|plans/|[^/]+$)')"`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** none; checked at d294873
