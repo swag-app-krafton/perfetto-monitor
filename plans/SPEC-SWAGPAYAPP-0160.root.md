@@ -45,8 +45,8 @@ a stub status server.
 - **Blocked by:** T2, frontend/T1
 - **Covers:** none
 - **Verify:** `grep -q 'iproxy 8090 8090' README.md`
-- **Status:** todo
-- **Commit:**
+- **Status:** done
+- **Commit:** see git log
 
 ### T4 — Check that the branch changed nothing outside its sites
 - **Files:** none

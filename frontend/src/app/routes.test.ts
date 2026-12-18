@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lanePath, toLane } from './profiler'
+import { PROFILERS, lanePath, toLane } from './profiler'
 import { homeOf, MOVED_PATHS, SCREENS, screenByPath, screensFor } from './routes'
 
 describe('lanes', () => {
@@ -40,5 +40,21 @@ describe('hangs moved to Frame pacing', () => {
     expect(screenByPath('/frames').hint).toMatch(/hangs/i)
     expect(screenByPath('/ios/frames').hint).toMatch(/hangs/i)
     expect(screenByPath('/crashes').hint).toMatch(/hangs are on Frame pacing/i)
+  })
+})
+
+describe('the Killcam lane', () => {
+  // SPEC-SWAGPAYAPP-0160/AC-14
+  it('is its own lane with one screen, listed in the profiler switch', () => {
+    expect(screensFor('killcam').map((x) => x.path)).toEqual(['/killcam'])
+    expect(homeOf('killcam')).toBe('/killcam')
+    expect(screenByPath('/killcam')).toMatchObject({ id: 'killcam', profiler: 'killcam' })
+    expect(PROFILERS.map((x) => x.value)).toContain('killcam')
+  })
+
+  it('is not a trace lane: no iOS or Android counterpart, and its links stay put', () => {
+    expect(lanePath('ios', '/killcam')).toBe('/killcam')
+    expect(screensFor('ios').some((x) => x.path.includes('killcam'))).toBe(false)
+    expect(screensFor('perfetto').some((x) => x.path.includes('killcam'))).toBe(false)
   })
 })

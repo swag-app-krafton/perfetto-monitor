@@ -63,7 +63,12 @@ const IOS_SCREENS: ScreenDef[] = TRACE_SCREENS.filter((x) => x.id !== 'manual' &
   hint: IOS_HINTS[x.id] ?? x.hint,
 }))
 
-export const SCREENS: ScreenDef[] = [...TRACE_SCREENS, ...IOS_SCREENS, ...FLASHLIGHT_SCREENS]
+// Killcam's lane: the in-app debugger of whichever phone is attached, framed from the phone's forwarded port.
+const KILLCAM_SCREENS: ScreenDef[] = [
+  { id: 'killcam', path: '/killcam', label: 'Killcam', code: 'KC', group: 'RUN', profiler: 'killcam', hint: "The attached phone's Killcam dashboard: network calls, logs, mocks and the replay, Android or iPhone." },
+]
+
+export const SCREENS: ScreenDef[] = [...TRACE_SCREENS, ...IOS_SCREENS, ...FLASHLIGHT_SCREENS, ...KILLCAM_SCREENS]
 
 /** Old addresses of moved screens. Copilot answers, analyst findings and
  *  issue files keep linking to them. */

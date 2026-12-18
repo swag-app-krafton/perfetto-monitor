@@ -790,6 +790,20 @@ Stress history is kept separate from run history, since a row there is a whole
 test rather than one capture. A test left running when the server stopped is
 marked interrupted at the next start rather than showing as running forever.
 
+## Killcam lane (Android and iOS)
+
+The top bar's **Killcam** choice shows the in-app debugger of whichever phone is attached, Android or iPhone, in a frame
+on `http://127.0.0.1:8090/?embed=swagperf`. Killcam serves that dashboard from the phone, so swagperf's server forwards
+nothing; the launcher forwards the port:
+
+```bash
+perfetto_init killcam      # adb forward tcp:8090 tcp:8090  (Android)   |   iproxy 8090 8090  (iPhone)
+perfetto_init doctor       # says whether Killcam answers, and from which phone
+```
+
+The iPhone forward needs `iproxy` (`brew install libimobiledevice`). A second run reuses a forward that is already up.
+Only the Dev, Uat and QA builds carry Killcam; never `Release-*` or Prod.
+
 ## Flashlight audits
 
 Flashlight is a second profiler with its own lane. An **audit** force-stops an app,

@@ -25,8 +25,8 @@ loopback parents, so the page also works when swagperf is served on 127.0.0.1. `
 - **Blocked by:** none
 - **Covers:** AC-14
 - **Verify:** `TEST -- KillcamLane routes`
-- **Status:** todo
-- **Commit:**
+- **Status:** done (a `killcam` lane in the store, routes, switch, shell and router; the committed `web/dist` is rebuilt)
+- **Commit:** see git log
 
 ### T2 — Check that the branch changed nothing outside its sites
 - **Files:** none
