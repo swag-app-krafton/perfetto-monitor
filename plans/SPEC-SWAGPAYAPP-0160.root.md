@@ -25,9 +25,9 @@ a stub status server.
   8090 with the matching tool; no phone, or no tool, prints what is missing and exits non-zero.
 - **Blocked by:** none
 - **Covers:** AC-14
-- **Verify:** `python3 -I -m pytest tests/test_perfetto_init_killcam.py -q`
-- **Status:** todo
-- **Commit:**
+- **Verify:** `python3 -I -m unittest discover -s tests -p test_perfetto_init_killcam.py`
+- **Status:** done
+- **Commit:** see git log
 
 ### T2 — Report Killcam in doctor
 - **Files:** `perfetto_init`, `tests/test_perfetto_init_killcam.py`
@@ -35,9 +35,9 @@ a stub status server.
   forward command to try; a timeout counts as not running.
 - **Blocked by:** T1
 - **Covers:** AC-14
-- **Verify:** `python3 -I -m pytest tests/test_perfetto_init_killcam.py -q`
-- **Status:** todo
-- **Commit:**
+- **Verify:** `python3 -I -m unittest discover -s tests -p test_perfetto_init_killcam.py`
+- **Status:** done
+- **Commit:** see git log
 
 ### T3 — Record the lane in the tracker and the README
 - **Files:** `docs/TRACKER.md`, `README.md`
