@@ -7,10 +7,13 @@ export type RangeKey = '30' | '10' | '7d'
 /** Which lane's runs are in view: Perfetto on Android, Instruments on iOS, or
  *  Flashlight (Android). Lanes never run together on a device and their
  *  numbers are never compared, so everything below the first control follows it. */
-export type Profiler = 'perfetto' | 'ios' | 'flashlight'
+export type Profiler = 'perfetto' | 'ios' | 'flashlight' | 'killcam'
 
 /** The platform a lane's runs were recorded on. */
 export const platformOf = (p: Profiler): Platform => (p === 'ios' ? 'ios' : 'android')
+
+/** The lanes that read recorded runs: Perfetto on Android and Instruments on iOS. Flashlight and Killcam show something else. */
+export const isTraceLane = (p: Profiler) => p === 'perfetto' || p === 'ios'
 
 interface UiState {
   theme: Theme

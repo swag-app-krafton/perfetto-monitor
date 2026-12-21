@@ -13,12 +13,13 @@ export const PROFILERS: { value: Profiler; label: string }[] = [
   { value: 'perfetto', label: 'Perfetto · Android' },
   { value: 'ios', label: 'Instruments · iOS' },
   { value: 'flashlight', label: 'Flashlight · Android' },
+  { value: 'killcam', label: 'Killcam · Android and iOS' },
 ]
 
 /** A trace-lane path in a given lane: the iOS lane has the same screens under
  *  `/ios`. Flashlight paths are its own and pass through unchanged. */
 export const lanePath = (profiler: Profiler, path: string) =>
-  profiler === 'ios' && !path.startsWith('/ios/') && !path.startsWith('/flashlight/') ? `/ios${path}` : path
+  profiler === 'ios' && !path.startsWith('/ios/') && !path.startsWith('/flashlight/') && !path.startsWith('/killcam') ? `/ios${path}` : path
 
 /** The same trace-lane path in another trace lane: `/memory` <-> `/ios/memory`. */
 export const toLane = (pathname: string, to: Profiler) =>

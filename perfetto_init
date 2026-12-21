@@ -35,6 +35,7 @@ perfetto_init — swagperf launcher
   perfetto_init --no-open            do not open a browser
   perfetto_init stop                 stop a running dashboard
   perfetto_init doctor               check device, deps and tracing state
+  perfetto_init killcam              forward Killcam's port from the attached phone (Android or iPhone)
   perfetto_init <cmd> [args...]      pass anything else to swagperf
 
 Examples
@@ -49,6 +50,27 @@ USAGE
 }
 
 pidfile="${TMPDIR:-/tmp}/swagperf-dashboard.pid"
+
+# ---- Killcam lane -------------------------------------------------------------
+# Killcam, the in-app debugger, serves its dashboard on port 8090 of the phone. One lane serves whichever phone is
+# attached: adb forwards an Android phone's port, iproxy (libimobiledevice) an iPhone's.
+killcam_port="${KILLCAM_PORT:-8090}"
+killcam_pidfile="${TMPDIR:-/tmp}/swagperf-killcam-forward.pid"
+
+# Which phone is attached: prints android or ios, or nothing.
+attached_phone() {
+    if command -v adb >/dev/null 2>&1 && [ "$(adb devices 2>/dev/null | sed '1d' | grep -c 'device$' || true)" -gt 0 ]; then
+        echo android
+    elif command -v idevice_id >/dev/null 2>&1 && [ -n "$(idevice_id -l 2>/dev/null)" ]; then
+        echo ios
+    fi
+}
+
+# Killcam's answer on the forwarded port: "<platform>" or nothing.
+killcam_platform() {
+    curl -fsS -m 2 "http://127.0.0.1:${killcam_port}/api/status" 2>/dev/null \
+        | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["platform"])' 2>/dev/null || true
+}
 
 # ---- subcommands this wrapper handles itself ---------------------------------
 case "${1:-}" in
@@ -74,6 +96,27 @@ case "${1:-}" in
                 printf '%s\n' "${c_dim}no dashboard running${c_off}"
             fi
         fi
+        exit 0 ;;
+    killcam)
+        phone="$(attached_phone)"
+        [ -n "$phone" ] || die "no phone attached
+  connect an Android phone (USB debugging on, adb devices) or an iPhone (idevice_id -l)"
+        if [ "$phone" = android ]; then
+            adb forward "tcp:${killcam_port}" "tcp:${killcam_port}" >/dev/null
+            how="adb forward tcp:${killcam_port} tcp:${killcam_port}"
+        else
+            command -v iproxy >/dev/null 2>&1 || die "iproxy not on PATH
+  install it with:  brew install libimobiledevice"
+            if [ -f "$killcam_pidfile" ] && kill -0 "$(cat "$killcam_pidfile")" 2>/dev/null; then
+                : # a forward from an earlier run is still up
+            else
+                nohup iproxy "${killcam_port}" "${killcam_port}" >/dev/null 2>&1 &
+                echo $! > "$killcam_pidfile"
+            fi
+            how="iproxy ${killcam_port} ${killcam_port}"
+        fi
+        printf '%s\n' "${c_grn}forwarded${c_off} ${phone} phone's Killcam port  ${c_dim}($how)${c_off}"
+        printf '%s\n' "         http://127.0.0.1:${killcam_port}"
         exit 0 ;;
     doctor)
         printf '%s\n' "${c_dim}project${c_off}  $ROOT"
@@ -116,6 +159,13 @@ else:
 PYEOF
         else
             printf '%s\n' "${c_yel}none${c_off}     xctrace not found — install Xcode for the iOS lane"
+        fi
+        # Killcam: running on the forwarded port, and from which phone.
+        kc="$(killcam_platform)"
+        if [ -n "$kc" ]; then
+            printf '%s\n' "${c_grn}ok${c_off}       killcam — ${kc} phone on port ${killcam_port}"
+        else
+            printf '%s\n' "${c_yel}none${c_off}     killcam not answering on port ${killcam_port} — perfetto_init killcam, then open the app"
         fi
         runs=$("$PY" -c "from swagperf import store; c=store.connect(); print(list(c.execute('select count(*) from runs'))[0][0]); c.close()" 2>/dev/null || echo '?')
         printf '%s\n' "${c_dim}history${c_off}  $runs run(s) in history.db"

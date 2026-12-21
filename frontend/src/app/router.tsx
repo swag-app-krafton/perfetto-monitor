@@ -30,6 +30,7 @@ const PAGES: Record<string, ComponentType> = {
   audit: page(() => import('@/features/flashlight/AuditPage'), 'AuditPage'),
   'audit-run': page(() => import('@/features/flashlight/RunAuditPage'), 'RunAuditPage'),
   audits: page(() => import('@/features/flashlight/AuditsPage'), 'AuditsPage'),
+  killcam: page(() => import('@/features/killcam/KillcamLane'), 'KillcamLane'),
 }
 const DesignSystemPage = page(() => import('@/features/design-system/DesignSystemPage'), 'DesignSystemPage')
 

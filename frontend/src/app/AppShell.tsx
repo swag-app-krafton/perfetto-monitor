@@ -12,7 +12,7 @@ import { toLane } from './profiler'
 import { screenByPath } from './routes'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
-import { platformOf, useUi } from './store'
+import { isTraceLane, platformOf, useUi } from './store'
 import { useApplyTheme } from './useApplyTheme'
 import s from './Shell.module.css'
 
@@ -54,7 +54,7 @@ export function AppShell({ copilot }: { copilot?: ReactNode }) {
     const run = history.runs.find((r) => r.id === runParam)
     const lane = screen.profiler
     const pathname =
-      run && lane !== 'flashlight' && platformOf(lane) !== (run.platform ?? 'android')
+      run && isTraceLane(lane) && platformOf(lane) !== (run.platform ?? 'android')
         ? toLane(loc.pathname, run.platform === 'ios' ? 'ios' : 'perfetto')
         : loc.pathname
     navigate({ pathname, search: next.toString() ? `?${next}` : '' }, { replace: true })
@@ -85,14 +85,14 @@ export function AppShell({ copilot }: { copilot?: ReactNode }) {
         <TopBar scope={scope} narrow={narrow} />
         <main ref={mainRef} className={s.main} id="main">
           <div className={s.page}>
-            {screen.profiler === 'flashlight' ? (
+            {screen.profiler === 'flashlight' || screen.profiler === 'killcam' ? (
               <PageHeader
                 group={screen.group}
                 title={screen.label}
                 hint={screen.hint}
                 run={null}
                 isLatest
-                aside={audits?.audit && screen.id !== 'audit-run' ? <AuditBox audit={audits.audit} following={audits.following} /> : undefined}
+                aside={screen.profiler === 'flashlight' && audits?.audit && screen.id !== 'audit-run' ? <AuditBox audit={audits.audit} following={audits.following} /> : undefined}
               />
             ) : (
               <PageHeader

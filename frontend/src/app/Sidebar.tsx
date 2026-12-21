@@ -10,6 +10,7 @@ const FOOT: Record<Profiler, string> = {
   perfetto: 'Perfetto trace processor',
   ios: 'Instruments via xctrace, read by Perfetto',
   flashlight: 'Flashlight, pinned npm build',
+  killcam: "Killcam, on the phone's own port",
 }
 
 export function Sidebar({
